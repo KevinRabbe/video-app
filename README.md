@@ -1,23 +1,36 @@
-# Video App
+# Offline Video (Android)
 
-A personal, offline-first Android video library. **No ads, accounts, integrated browser, or app-specific brightness controls.**
+An **offline-first personal Android video library**, written in Kotlin with Media3/ExoPlayer. No ads, accounts, analytics, embedded browser or custom brightness/volume controls.
 
-## Product behavior
+## Working features
 
-- Import local video files into private, persistent app storage (not an eviction-prone cache).
-- Play videos offline through AndroidX Media3, including Picture-in-Picture.
-- Resume playback and remove videos when no longer needed.
-- Follow Android's system brightness and media volume. No swipe gestures that alter either.
-- Keep the library usable without any network connection.
+- Import local video files into app-owned persistent storage.
+- Paste a URL or share text containing a link from a normal Android browser.
+- Download direct MP4/WebM files through Android DownloadManager, including background completion and retry. A downloaded error page does not enter the playable library.
+- New downloads default to **unmetered connections only** (usually Wi-Fi). Users can explicitly permit metered mobile data; each download retains its setting for retries.
+- Open the app without a network connection; watch saved videos with Media3, playback-position resume and Picture-in-Picture.
+- Manual landscape button, rename/delete, watched/resumable labels, newest-first display.
+- Saved local video files are not treated as temporary cache. They remain until explicit deletion, clearing app data or uninstall.
 
-**Status:** Local import/playback is implemented. The app can accept a pasted URL or Android Share text and download direct MP4/WebM files through Android DownloadManager. Page links and streaming-site extraction are not supported.
+**Not implemented:** YouTube, Aniworld and SerienStream page extraction. Sharing those page URLs currently displays an unsupported-source error. Do not equate direct-file downloading with streaming-website support; no DRM/access bypass exists.
 
-## Development
+## Build and verification
 
-Native Kotlin Android project. Open in Android Studio with JDK 17 and Android SDK 36; build with the checked-in Gradle 8.13 wrapper (`./gradlew :app:testDebugUnitTest :app:assembleDebug`). GitHub Actions runs the same tasks and uploads an installable debug APK when successful.
+Requires JDK 17, Android SDK 36 and the checked-in Gradle 8.13 wrapper:
 
-See [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) and [AGENTS.md](AGENTS.md) for acceptance criteria and device smoke tests.
+```bash
+./gradlew :app:testDebugUnitTest :app:assembleDebug
+```
 
-## Safe phone installation
+GitHub Actions runs JVM tests, assembles APKs, and runs an Android 15 emulator test suite using local permitted video fixtures. See the draft pull request for per-commit results; emulator validation does **not** substitute for real-phone testing.
 
-CI debug APKs are for testing, not reliable in-place upgrades across fresh CI runners. A stable private signing key is needed to preserve saved videos across app updates. See [docs/INSTALLATION.md](docs/INSTALLATION.md) before installing the app on your main phone.
+- [Implementation, recovery and device QA](docs/IMPLEMENTATION.md)
+- [Streaming-page adapter research](docs/SOURCE_ADAPTERS.md)
+- [Safe phone installation and stable signing](docs/INSTALLATION.md)
+- [Project collaboration rules](AGENTS.md)
+
+## Important: keeping downloaded videos across app updates
+
+APK updates must use a compatible signing certificate. Debug APKs built by fresh CI runners may not share the same debug key and therefore should **not** be relied upon for updating an existing installation with valuable offline videos. A separate opt-in personal-release workflow accepts a privately stored stable signing key; **no signing key is committed to this repository**. Read [docs/INSTALLATION.md](docs/INSTALLATION.md) before installing the app on your main phone.
+
+This remains an in-progress personal project; draft PR #2 should not be merged without explicit instruction.
