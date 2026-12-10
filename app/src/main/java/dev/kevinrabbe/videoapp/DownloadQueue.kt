@@ -45,7 +45,10 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
 
     @Synchronized
     fun enqueue(url: String, title: String = DownloadFilePolicy.title(url)): Long {
-        val available = StatFs(stagingDir.absolutePath).availableBytes
+        val available = minOf(
+            StatFs(stagingDir.absolutePath).availableBytes,
+            StatFs(appContext.filesDir.absolutePath).availableBytes
+        )
         if (available < MINIMUM_FREE_BYTES) throw IOException("Free at least 16 MB of space before downloading")
         val token = UUID.randomUUID().toString()
         val stagingName = "$token.part"
