@@ -3,6 +3,18 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Keep the signing key private. CI debug artifacts use ephemeral debug certificates;
+// a reusable personal release key must never be checked into this repository.
+val personalKeystore = System.getenv("VIDEO_APP_KEYSTORE_FILE")
+val personalStorePassword = System.getenv("VIDEO_APP_KEYSTORE_PASSWORD")
+val personalAlias = System.getenv("VIDEO_APP_KEY_ALIAS")
+val personalKeyPassword = System.getenv("VIDEO_APP_KEY_PASSWORD")
+val signingValues = listOf(personalKeystore, personalStorePassword, personalAlias, personalKeyPassword)
+val personalSigningReady = signingValues.all { !it.isNullOrBlank() }
+if (!personalSigningReady && signingValues.any { !it.isNullOrBlank() }) {
+    error("Personal APK signing is incomplete: configure all VIDEO_APP_KEYSTORE_* and VIDEO_APP_KEY_* variables.")
+}
+
 android {
     namespace = "dev.kevinrabbe.videoapp"
     compileSdk = 36
@@ -22,8 +34,24 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 
+    signingConfigs {
+        if (personalSigningReady) {
+            create("personalRelease") {
+                storeFile = file(personalKeystore!!)
+                storePassword = personalStorePassword
+                keyAlias = personalAlias
+                keyPassword = personalKeyPassword
+            }
+        }
+    }
+
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = false
+            if (personalSigningReady) {
+                signingConfig = signingConfigs.getByName("personalRelease")
+            }
+        }
     }
 }
 
