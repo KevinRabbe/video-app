@@ -46,152 +46,147 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
     @Synchronized
     fun enqueue(url: String, title: String = DownloadFilePolicy.title(url)): Long {
         synchronized(indexLock) {
-        val available = StatFs(stagingDir.absolutePath).availableBytes
-        if (available < MINIMUM_FREE_BYTES) throw IOException("Free at least 16 MB of space before downloading")
-        val token = UUID.randomUUID().toString()
-        val stagingName = "$token.part"
-        val request = DownloadManager.Request(Uri.parse(url))
-            .setTitle(title)
-            .setDescription("Saving a direct MP4 or WebM file")
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setAllowedOverRoaming(false)
-            .setDestinationInExternalFilesDir(appContext, "download-staging", stagingName)
-        val id = manager.enqueue(request)
-        try {
-            write(records() + DownloadRecord(id, url, title, stagingName))
-        } catch (error: Exception) {
-            manager.remove(id)
-            File(stagingDir, stagingName).delete()
-            throw error
-        }
-        return id
-    
+            val available = StatFs(stagingDir.absolutePath).availableBytes
+            if (available < MINIMUM_FREE_BYTES) throw IOException("Free at least 16 MB of space before downloading")
+            val token = UUID.randomUUID().toString()
+            val stagingName = "$token.part"
+            val request = DownloadManager.Request(Uri.parse(url))
+                .setTitle(title)
+                .setDescription("Saving a direct MP4 or WebM file")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setAllowedOverRoaming(false)
+                .setDestinationInExternalFilesDir(appContext, "download-staging", stagingName)
+            val id = manager.enqueue(request)
+            try {
+                write(records() + DownloadRecord(id, url, title, stagingName))
+            } catch (error: Exception) {
+                manager.remove(id)
+                File(stagingDir, stagingName).delete()
+                throw error
+            }
+            return id
         }
     }
 
     @Synchronized
     fun snapshots(): List<DownloadSnapshot> {
         synchronized(indexLock) {
-        var changed = false
-        val snapshots = records().map { record ->
-            if (record.failure != null) {
-                DownloadSnapshot(record, DownloadManager.STATUS_FAILED, DownloadState.FAILED, 0, 0, record.failure)
-            } else {
-                val query = DownloadManager.Query().setFilterById(record.downloadId)
-                manager.query(query).use { cursor ->
-                    if (cursor == null || !cursor.moveToFirst()) {
-                        val failed = record.copy(failure = "Download was lost; retry it.")
-                        changed = true
-                        DownloadSnapshot(failed, DownloadManager.STATUS_FAILED, DownloadState.FAILED, 0, 0, failed.failure!!)
-                    } else {
-                        val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                        val bytes = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-                        val total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-                        val error = if (status == DownloadManager.STATUS_FAILED) {
-                            reason(cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)))
-                        } else null
-                        val updated = if (error == null) record else record.copy(failure = error)
-                        if (updated != record) changed = true
-                        val state = DownloadStatePolicy.resolve(status, updated.failure)
-                        DownloadSnapshot(updated, status, state, bytes, total, error ?: statusText(status, bytes, total))
+            var changed = false
+            val snapshots = records().map { record ->
+                if (record.failure != null) {
+                    DownloadSnapshot(record, DownloadManager.STATUS_FAILED, DownloadState.FAILED, 0, 0, record.failure)
+                } else {
+                    val query = DownloadManager.Query().setFilterById(record.downloadId)
+                    manager.query(query).use { cursor ->
+                        if (cursor == null || !cursor.moveToFirst()) {
+                            val failed = record.copy(failure = "Download was lost; retry it.")
+                            changed = true
+                            DownloadSnapshot(failed, DownloadManager.STATUS_FAILED, DownloadState.FAILED, 0, 0, failed.failure!!)
+                        } else {
+                            val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                            val bytes = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                            val total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                            val error = if (status == DownloadManager.STATUS_FAILED) {
+                                reason(cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)))
+                            } else null
+                            val updated = if (error == null) record else record.copy(failure = error)
+                            if (updated != record) changed = true
+                            val state = DownloadStatePolicy.resolve(status, updated.failure)
+                            DownloadSnapshot(updated, status, state, bytes, total, error ?: statusText(status, bytes, total))
+                        }
                     }
                 }
             }
-        }
-        if (changed) write(snapshots.map { it.record })
-        return snapshots
-    
+            if (changed) write(snapshots.map { it.record })
+            return snapshots
         }
     }
 
     @Synchronized
     fun publishCompleted(downloadId: Long): Boolean {
         synchronized(indexLock) {
-        val record = records().firstOrNull { it.downloadId == downloadId } ?: return false
-        val query = DownloadManager.Query().setFilterById(downloadId)
-        val published = manager.query(query).use { cursor ->
-            if (cursor == null || !cursor.moveToFirst() ||
-                cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) != DownloadManager.STATUS_SUCCESSFUL
-            ) return false
-            val mime = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_MEDIA_TYPE))
-            val id = "download-$downloadId"
-            val staging = File(stagingDir, record.stagingName)
-            // Recovery after a crash between atomic relocation and writing the library index.
-            val source = if (staging.isFile) staging else {
-                listOf("mp4", "webm").mapNotNull { library.downloadFileFor(id, it) }
-                    .firstOrNull { it.isFile } ?: staging
+            val record = records().firstOrNull { it.downloadId == downloadId } ?: return false
+            val query = DownloadManager.Query().setFilterById(downloadId)
+            val published = manager.query(query).use { cursor ->
+                if (cursor == null || !cursor.moveToFirst() ||
+                    cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) != DownloadManager.STATUS_SUCCESSFUL
+                ) return false
+                val mime = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_MEDIA_TYPE))
+                val id = "download-$downloadId"
+                val staging = File(stagingDir, record.stagingName)
+                // Recovery after a crash between atomic relocation and writing the library index.
+                val source = if (staging.isFile) staging else {
+                    listOf("mp4", "webm").mapNotNull { library.downloadFileFor(id, it) }
+                        .firstOrNull { it.isFile } ?: staging
+                }
+                if (!source.isFile || source.length() == 0L) {
+                    fail(record, "The downloaded file is empty or unavailable.")
+                    return false
+                }
+                // Never put downloaded HTML, error pages or mislabeled files in the playable library.
+                val announcedType = mime?.substringBefore(';')?.trim()?.lowercase()
+                val announcedExtension = DownloadFilePolicy.extension(mime, record.url)
+                val actualExtension = MediaFileSniffer.detect(source)
+                val allowedType = announcedType == null ||
+                    announcedType == "application/octet-stream" ||
+                    announcedType == "video/mp4" || announcedType == "video/webm"
+                if (!allowedType || actualExtension == null ||
+                    (announcedExtension != null && announcedExtension != actualExtension)
+                ) {
+                    fail(record, "That link did not return a playable MP4 or WebM video file.")
+                    return false
+                }
+                val extension = actualExtension
+                try {
+                    library.importDownloadedFile(id, source, record.title, extension)
+                } catch (error: Exception) {
+                    saveFailure(record, "Could not save this video: ${error.message ?: "storage error"}")
+                    return false
+                }
             }
-            if (!source.isFile || source.length() == 0L) {
-                fail(record, "The downloaded file is empty or unavailable.")
-                return false
+            if (published) {
+                manager.remove(downloadId)
+                File(stagingDir, record.stagingName).delete()
+                write(records().filterNot { it.downloadId == downloadId })
             }
-            // Never put downloaded HTML, error pages or mislabeled files in the playable library.
-            val announcedType = mime?.substringBefore(';')?.trim()?.lowercase()
-            val announcedExtension = DownloadFilePolicy.extension(mime, record.url)
-            val actualExtension = MediaFileSniffer.detect(source)
-            val allowedType = announcedType == null ||
-                announcedType == "application/octet-stream" ||
-                announcedType == "video/mp4" || announcedType == "video/webm"
-            if (!allowedType || actualExtension == null ||
-                (announcedExtension != null && announcedExtension != actualExtension)
-            ) {
-                fail(record, "That link did not return a playable MP4 or WebM video file.")
-                return false
-            }
-            val extension = actualExtension
-            try {
-                library.importDownloadedFile(id, source, record.title, extension)
-            } catch (error: Exception) {
-                saveFailure(record, "Could not save this video: ${error.message ?: "storage error"}")
-                return false
-            }
-        }
-        if (published) {
-            manager.remove(downloadId)
-            File(stagingDir, record.stagingName).delete()
-            write(records().filterNot { it.downloadId == downloadId })
-        }
-        return published
-    
+            return published
         }
     }
 
     @Synchronized
     fun cancel(downloadId: Long) {
         synchronized(indexLock) {
-        val record = records().firstOrNull { it.downloadId == downloadId } ?: return
-        manager.remove(downloadId)
-        File(stagingDir, record.stagingName).delete()
-        write(records().filterNot { it.downloadId == downloadId })
-    
+            val record = records().firstOrNull { it.downloadId == downloadId } ?: return
+            manager.remove(downloadId)
+            File(stagingDir, record.stagingName).delete()
+            write(records().filterNot { it.downloadId == downloadId })
         }
     }
 
     @Synchronized
     fun retry(downloadId: Long): Long {
         synchronized(indexLock) {
-        val record = records().firstOrNull { it.downloadId == downloadId }
-            ?: throw IOException("Download is no longer available")
-        val query = DownloadManager.Query().setFilterById(downloadId)
-        val alreadyDownloaded = manager.query(query).use { cursor ->
-            cursor != null && cursor.moveToFirst() &&
-                cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL
-        }
-        if (alreadyDownloaded && record.failure?.startsWith("Could not save this video:") == true) {
-            write(records().map { if (it.downloadId == downloadId) it.copy(failure = null) else it })
-            return downloadId
-        }
-        // Keep the original URL and failure details until the replacement was queued.
-        // A low-storage or DownloadManager error must not erase the only retryable record.
-        val replacement = enqueue(record.url, record.title)
-        try {
-            cancel(downloadId)
-        } catch (error: Exception) {
-            runCatching { cancel(replacement) }
-            throw error
-        }
-        return replacement
-    
+            val record = records().firstOrNull { it.downloadId == downloadId }
+                ?: throw IOException("Download is no longer available")
+            val query = DownloadManager.Query().setFilterById(downloadId)
+            val alreadyDownloaded = manager.query(query).use { cursor ->
+                cursor != null && cursor.moveToFirst() &&
+                    cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL
+            }
+            if (alreadyDownloaded && record.failure?.startsWith("Could not save this video:") == true) {
+                write(records().map { if (it.downloadId == downloadId) it.copy(failure = null) else it })
+                return downloadId
+            }
+            // Keep the original URL and failure details until the replacement was queued.
+            // A low-storage or DownloadManager error must not erase the only retryable record.
+            val replacement = enqueue(record.url, record.title)
+            try {
+                cancel(downloadId)
+            } catch (error: Exception) {
+                runCatching { cancel(replacement) }
+                throw error
+            }
+            return replacement
         }
     }
 
