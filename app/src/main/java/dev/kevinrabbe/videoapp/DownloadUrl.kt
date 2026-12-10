@@ -80,3 +80,30 @@ object LibraryPublicationPolicy {
     fun canIndex(fileExists: Boolean, byteLength: Long, extension: String): Boolean =
         fileExists && byteLength > 0L && (extension == "mp4" || extension == "webm")
 }
+
+/** Text shares from browsers may include a human title before the actual link. */
+object SharedVideoLink {
+    private val urlPattern = Regex("""https?://[^\\s<>"']+""", RegexOption.IGNORE_CASE)
+
+    fun extract(text: String): String? =
+        urlPattern.findAll(text).mapNotNull { match ->
+            val candidate = match.value.trimEnd('.', ',', ';', ')', ']', '}', '!', '?')
+            (DownloadUrlValidator.validate(candidate) as? UrlValidation.Valid)?.url
+        }.firstOrNull()
+}
+
+/** Page links need an extractor; don't enqueue HTML as if it were a video. */
+object PageLinkSupport {
+    fun unsupportedMessage(url: String): String? {
+        val uri = runCatching { URI(url) }.getOrNull() ?: return null
+        val host = uri.host?.lowercase()?.trimEnd('.') ?: return null
+        fun matches(domain: String) = host == domain || host.endsWith(".$domain")
+        val site = when {
+            matches("youtube.com") || matches("youtu.be") || matches("youtube-nocookie.com") -> "YouTube"
+            matches("aniworld.to") -> "Aniworld"
+            matches("s.to") || matches("serienstream.to") -> "SerienStream"
+            else -> null
+        } ?: return null
+        return "$site page links aren't supported yet. This build can save direct MP4/WebM files, not website pages."
+    }
+}

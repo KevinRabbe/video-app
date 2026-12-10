@@ -109,17 +109,26 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
             if (cursor == null || !cursor.moveToFirst() ||
                 cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) != DownloadManager.STATUS_SUCCESSFUL
             ) return false
-            val mime = cursor.getString(cursor.getColumnIndex(DownloadManager.COLUMN_MEDIA_TYPE))
-            val extension = DownloadFilePolicy.extension(mime, record.url)
-                ?: run {
-                    fail(record, "That link did not return a direct MP4 or WebM video.")
-                    return false
-                }
+            val mime = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_MEDIA_TYPE))
             val source = File(stagingDir, record.stagingName)
             if (!source.isFile || source.length() == 0L) {
                 fail(record, "The downloaded file is empty or unavailable.")
                 return false
             }
+            // Never put downloaded HTML, error pages or mislabeled files in the playable library.
+            val announcedType = mime?.substringBefore(';')?.trim()?.lowercase()
+            val announcedExtension = DownloadFilePolicy.extension(mime, record.url)
+            val actualExtension = MediaFileSniffer.detect(source)
+            val allowedType = announcedType == null ||
+                announcedType == "application/octet-stream" ||
+                announcedType == "video/mp4" || announcedType == "video/webm"
+            if (!allowedType || actualExtension == null ||
+                (announcedExtension != null && announcedExtension != actualExtension)
+            ) {
+                fail(record, "That link did not return a playable MP4 or WebM video file.")
+                return false
+            }
+            val extension = actualExtension
             try {
                 library.importDownloadedFile("download-$downloadId", source, record.title, extension)
             } catch (error: Exception) {

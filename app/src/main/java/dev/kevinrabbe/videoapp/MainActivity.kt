@@ -91,8 +91,14 @@ class MainActivity : ComponentActivity() {
         if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
         val shared = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
         if (shared.isNotEmpty()) {
-            urlInput.setText(shared)
-            urlInput.setSelection(shared.length)
+            val url = (DownloadUrlValidator.validate(shared) as? UrlValidation.Valid)?.url
+                ?: SharedVideoLink.extract(shared)
+            if (url == null) {
+                status.text = "The shared text did not contain a valid HTTP or HTTPS link."
+                return
+            }
+            urlInput.setText(url)
+            urlInput.setSelection(url.length)
             status.text = "Link received. Review it, then choose Save for offline."
         }
     }
@@ -101,6 +107,11 @@ class MainActivity : ComponentActivity() {
         when (val validation = DownloadUrlValidator.validate(urlInput.text.toString())) {
             is UrlValidation.Invalid -> status.text = validation.message
             is UrlValidation.Valid -> {
+                val unsupported = PageLinkSupport.unsupportedMessage(validation.url)
+                if (unsupported != null) {
+                    status.text = unsupported
+                    return
+                }
                 saveUrlButton.isEnabled = false
                 status.text = "Adding download…"
                 imports.execute {

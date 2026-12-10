@@ -64,3 +64,11 @@ JDK 17; Android SDK Platform 36; Gradle 8.13; AGP 8.13.2; Kotlin 2.2.21; Media3 
 Use Android Studio or `gradle :app:testDebugUnitTest :app:assembleDebug`.
 The GitHub Actions workflow builds without a checked-in Gradle wrapper binary; a conventional Gradle wrapper should be generated and checked in once via `gradle wrapper --gradle-version 8.13`.
 
+
+## Post-handoff hardening (ChatGPT)
+
+- Android Share accepts common browser `title + newline + URL` payloads instead of requiring a bare URL.
+- Known YouTube, Aniworld and SerienStream page URLs are rejected immediately with an explicit unsupported-source message; they remain **not implemented**. Domain matching is boundary-safe.
+- A completed download is checked against MP4/WebM file signatures before entering the library. HTML and incorrectly labeled downloads are rejected, including when a server sends a misleading extension.
+- Tests cover shared-link extraction, domain detection, and actual media signatures.
+- Note: the signature check is a minimum format check, not a complete decoder/DRM compatibility guarantee.
