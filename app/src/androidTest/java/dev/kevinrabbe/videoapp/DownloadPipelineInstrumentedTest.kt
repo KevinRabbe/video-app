@@ -76,6 +76,14 @@ class DownloadPipelineInstrumentedTest {
                 })
                 assertFalse("Fake MP4 must not be published", manager.publishCompleted(downloadId))
                 assertEquals(null, store.find(videoId))
+                val retryId = manager.retry(downloadId)
+                try {
+                    assertTrue("Retry should create a new system download", retryId != downloadId)
+                    assertFalse("Replaced download should leave the queue",
+                        manager.snapshots().any { it.record.downloadId == downloadId })
+                } finally {
+                    manager.cancel(retryId)
+                }
             } finally {
                 manager.cancel(downloadId)
             }

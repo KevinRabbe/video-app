@@ -168,8 +168,16 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
             write(records().map { if (it.downloadId == downloadId) it.copy(failure = null) else it })
             return downloadId
         }
-        cancel(downloadId)
-        return enqueue(record.url, record.title)
+        // Keep the original URL and failure details until the replacement was queued.
+        // A low-storage or DownloadManager error must not erase the only retryable record.
+        val replacement = enqueue(record.url, record.title)
+        try {
+            cancel(downloadId)
+        } catch (error: Exception) {
+            runCatching { cancel(replacement) }
+            throw error
+        }
+        return replacement
     }
 
     private fun fail(record: DownloadRecord, message: String) {

@@ -9,6 +9,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -232,6 +233,38 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun renameVideo(video: StoredVideo) {
+        val input = EditText(this).apply {
+            setSingleLine(true)
+            setText(video.name)
+            setSelection(text.length)
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Rename video")
+            .setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                runCatching { store.rename(video.id, input.text.toString()) }
+                    .onSuccess { renamed ->
+                        status.text = if (renamed) "Video renamed." else "This video no longer exists."
+                        refresh()
+                    }
+                    .onFailure { status.text = "Rename failed: " + it.message }
+            }.show()
+    }
+
+    private fun confirmDelete(video: StoredVideo) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Delete offline video?")
+            .setMessage(video.name)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Delete") { _, _ ->
+                runCatching { store.remove(video.id) }
+                    .onFailure { status.text = "Delete failed: " + it.message }
+                refresh()
+            }.show()
+    }
+
     private fun refresh() {
         list.removeAllViews()
         val videos = runCatching { store.all() }
@@ -244,7 +277,7 @@ class MainActivity : ComponentActivity() {
             })
             return
         }
-        videos.forEach { video ->
+        videos.asReversed().forEach { video ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(0, 14, 0, 14)
@@ -254,10 +287,11 @@ class MainActivity : ComponentActivity() {
                 textSize = 17f
                 maxLines = 2
             })
-            val detail = if (video.positionMs > 0L) {
-                "Resume at " + DateUtils.formatElapsedTime(video.positionMs / 1000)
-            } else {
-                "Not started"
+            val resume = PlaybackCheckpoint.resumeAt(video.positionMs, video.durationMs)
+            val detail = when {
+                video.positionMs > 0L && video.durationMs > 0L && resume == 0L -> "Watched"
+                resume > 0L -> "Resume at " + DateUtils.formatElapsedTime(resume / 1000)
+                else -> "Not started"
             }
             row.addView(TextView(this).apply {
                 text = detail + " · " + (video.sizeBytes / 1024 / 1024) + " MB"
@@ -274,17 +308,19 @@ class MainActivity : ComponentActivity() {
                 }
             })
             buttons.addView(Button(this).apply {
-                text = "Delete"
+                text = "More"
                 setOnClickListener {
-                    android.app.AlertDialog.Builder(this@MainActivity)
-                        .setTitle("Delete offline video?")
-                        .setMessage(video.name)
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Delete") { _, _ ->
-                            runCatching { store.remove(video.id) }
-                                .onFailure { status.text = "Delete failed: " + it.message }
-                            refresh()
-                        }.show()
+                    PopupMenu(this@MainActivity, this).apply {
+                        menu.add("Rename").setOnMenuItemClickListener {
+                            renameVideo(video)
+                            true
+                        }
+                        menu.add("Delete").setOnMenuItemClickListener {
+                            confirmDelete(video)
+                            true
+                        }
+                        show()
+                    }
                 }
             })
             row.addView(buttons)

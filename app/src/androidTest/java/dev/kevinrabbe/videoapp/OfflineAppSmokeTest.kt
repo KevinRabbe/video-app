@@ -89,6 +89,23 @@ class OfflineAppSmokeTest {
     }
 
     @Test
+    fun renameDoesNotModifyPersistentVideoAndSurvivesReopeningLibrary() {
+        val id = createFixtureVideo()
+        try {
+            val store = LibraryStore(app)
+            val before = store.find(id)!!
+            val file = store.fileFor(before)
+            val originalLength = file.length()
+            assertTrue(store.rename(id, "  Season 01 / Episode 02  "))
+            assertEquals("Season 01 / Episode 02", LibraryStore(app).find(id)!!.name)
+            assertEquals(originalLength, file.length())
+            assertTrue(file.isFile)
+        } finally {
+            LibraryStore(app).remove(id)
+        }
+    }
+
+    @Test
     fun landscapeToggleDoesNotOverrideBrightness() {
         val id = createFixtureVideo()
         try {

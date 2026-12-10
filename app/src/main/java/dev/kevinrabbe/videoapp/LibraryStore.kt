@@ -20,6 +20,15 @@ data class StoredVideo(
     val durationMs: Long
 )
 
+/** Display labels are metadata only; never use them as paths. */
+object VideoTitlePolicy {
+    fun normalize(input: String): String {
+        val name = input.filterNot { it.isISOControl() }.trim().take(200).trim()
+        require(name.isNotEmpty()) { "Enter a video name." }
+        return name
+    }
+}
+
 /** The app owns the imported bytes. Files remain playable even after the original URI is gone. */
 class LibraryStore(private val context: Context) {
     private val videoDir = File(context.filesDir, "videos").apply { mkdirs() }
@@ -35,6 +44,17 @@ class LibraryStore(private val context: Context) {
 
     fun find(id: String): StoredVideo? = synchronized(indexLock) {
         readIndex().firstOrNull { it.id == id }
+    }
+
+    /** Rename only the library label, leaving the persistent video bytes untouched. */
+    fun rename(id: String, proposedName: String): Boolean {
+        val name = VideoTitlePolicy.normalize(proposedName)
+        return synchronized(indexLock) {
+            val records = readIndex()
+            if (records.none { it.id == id }) return@synchronized false
+            writeIndex(records.map { if (it.id == id) it.copy(name = name) else it })
+            true
+        }
     }
 
     fun fileFor(item: StoredVideo): File {
