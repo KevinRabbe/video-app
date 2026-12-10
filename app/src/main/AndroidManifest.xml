@@ -10,7 +10,7 @@
         <!-- DownloadManager targets completion broadcasts to the requesting application. -->
         <receiver
             android:name=".DownloadCompleteReceiver"
-            android:exported="false">
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.DOWNLOAD_COMPLETE" />
             </intent-filter>

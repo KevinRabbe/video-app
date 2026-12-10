@@ -89,3 +89,10 @@ The Gradle 8.13 wrapper is checked in and used by GitHub Actions. Run `./gradlew
 - Receiver work is off the main thread via `goAsync()`; it only validates and moves already downloaded bytes. On resumed app startup, the existing polling/finalization path remains a safety net when a device restricts background broadcasts.
 - DownloadQueue now shares a process-wide lock for queue metadata writes across the Activity and receiver instances. The library already synchronizes its index across instances.
 - Instrumented DownloadManager test now verifies that an MP4 appears in the offline library automatically after system completion, without manually calling `publishCompleted`. Confirm actual behavior in the next emulator run before claiming success.
+
+## Android 15 receiver fix
+
+- Emulator run #8 (2026-12-10) exposed a real regression: the manifest receiver did **not** receive the DownloadManager completion broadcast with `android:exported="false"`. Its background-publication assertion failed, while other instrumentation tests completed.
+- The receiver is now exported so Android's separately-UID DownloadProvider can deliver the broadcast. The handler is intentionally defensive: it acts **only** on an existing queue download ID and re-queries Android DownloadManager for `STATUS_SUCCESSFUL`, checks file bytes/MIME, and publishes only a file staged under the app-owned directory. A forged broadcast cannot create or authorize a new download.
+- MainActivity polls only metadata and updates the library when video IDs change, so the finished file appears in an already-open library without redrawing rows on every poll.
+- The fixed behavior remains unverified until the follow-up emulator run passes.
