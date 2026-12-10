@@ -16,6 +16,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import java.util.concurrent.Executors
 
+/** Poll frequently only while a transfer needs progress updates. */
+object DownloadPollPolicy {
+    const val ACTIVE_DELAY_MS = 1_500L
+    const val IDLE_DELAY_MS = 15_000L
+
+    fun interval(states: List<DownloadState>): Long =
+        if (states.any { it == DownloadState.QUEUED || it == DownloadState.RUNNING ||
+                it == DownloadState.PAUSED || it == DownloadState.COMPLETE }) {
+            ACTIVE_DELAY_MS
+        } else IDLE_DELAY_MS
+}
+
 class MainActivity : ComponentActivity() {
     private val store by lazy { LibraryStore(applicationContext) }
     private val imports = Executors.newSingleThreadExecutor()
@@ -24,6 +36,7 @@ class MainActivity : ComponentActivity() {
     private var lastDownloadRowsKey: String? = null
     private var lastRenderedVideoIds: Set<String> = emptySet()
     private var downloadQueue: DownloadQueue? = null
+    private var downloadsVisible = false
     private lateinit var list: LinearLayout
     private lateinit var downloadList: LinearLayout
     private lateinit var status: TextView
@@ -34,9 +47,15 @@ class MainActivity : ComponentActivity() {
     private val downloadPrefs by lazy { getSharedPreferences("download_settings", MODE_PRIVATE) }
     private val refreshDownloads = object : Runnable {
         override fun run() {
-            if (isFinishing || isDestroyed) return
+            if (!downloadsVisible || isFinishing || isDestroyed) return
             requestDownloadsRefresh()
-            handler.postDelayed(this, 1_500L)
+        }
+    }
+
+    private fun scheduleDownloadsRefresh(delayMs: Long) {
+        handler.removeCallbacks(refreshDownloads)
+        if (downloadsVisible && !isFinishing && !isDestroyed) {
+            handler.postDelayed(refreshDownloads, delayMs)
         }
     }
 
@@ -80,13 +99,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        downloadsVisible = true
         if (::list.isInitialized) {
             refresh()
+            handler.removeCallbacks(refreshDownloads)
             handler.post(refreshDownloads)
         }
     }
 
     override fun onPause() {
+        downloadsVisible = false
         handler.removeCallbacks(refreshDownloads)
         super.onPause()
     }
@@ -148,7 +170,7 @@ class MainActivity : ComponentActivity() {
 
     /** DownloadManager queries and JSON updates must never block the UI thread. */
     private fun requestDownloadsRefresh() {
-        if (isFinishing || isDestroyed) return
+        if (!downloadsVisible || isFinishing || isDestroyed) return
         imports.execute {
             val result = runCatching {
                 val snapshots = queue().snapshots()
@@ -157,12 +179,15 @@ class MainActivity : ComponentActivity() {
                 snapshots to store.all().map { it.id }.toSet()
             }
             runOnUiThread {
-                if (isFinishing || isDestroyed || !::downloadList.isInitialized) return@runOnUiThread
+                if (!downloadsVisible || isFinishing || isDestroyed ||
+                    !::downloadList.isInitialized) return@runOnUiThread
                 result.onSuccess { (snapshots, libraryIds) ->
                     if (libraryIds != lastRenderedVideoIds) refresh()
                     renderDownloads(snapshots)
+                    scheduleDownloadsRefresh(DownloadPollPolicy.interval(snapshots.map { it.state }))
                 }.onFailure {
                     status.text = "Could not check downloads: " + (it.message ?: "Unknown error")
+                    scheduleDownloadsRefresh(DownloadPollPolicy.IDLE_DELAY_MS)
                 }
             }
         }

@@ -111,3 +111,9 @@ The Gradle 8.13 wrapper is checked in and used by GitHub Actions. Run `./gradlew
 Android emulator CI reinstalls the debug APK after instrumentation and then performs six `am start -W` launches under airplane mode, force-stopping the app before each launch. It captures the fresh-install first launch separately from five repeated cold-process launches, reporting the repeated median and maximum. The artifacts contain raw Android startup output and derived summaries. This measures Android's activity launch timing, **not** end-to-end video decoding or behavior on a physical device. No fixed latency threshold is imposed before an emulator baseline exists.
 
 **Precision about Android network rules:** The UI says **unmetered connections only** rather than promising Wi-Fi transport specifically. Android DownloadManager's `setAllowedOverMetered(false)` blocks networks Android classifies as metered, including some Wi-Fi hotspots; an unmetered connection (usually home Wi-Fi) remains eligible. This distinction follows the Android API contract. It is not a custom cellular-vs-Wi-Fi network monitor.
+
+## Battery-conscious download polling
+
+- While MainActivity is visible, the app checks download progress every 1.5 seconds only when a queued, running, paused or finishing transfer is present. With no active transfers it checks every 15 seconds, reducing repeated disk and DownloadManager queries.
+- Polling stops when the activity is paused and restarts immediately on resume. Failed downloads remain visible and manual Retry immediately refreshes the UI.
+- The system DownloadManager and completion receiver continue to work independently of whether MainActivity is foregrounded. This optimization does not throttle actual network transfers.
