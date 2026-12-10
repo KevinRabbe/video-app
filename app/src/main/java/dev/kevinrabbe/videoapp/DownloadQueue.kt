@@ -45,6 +45,7 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
 
     @Synchronized
     fun enqueue(url: String, title: String = DownloadFilePolicy.title(url)): Long {
+        synchronized(indexLock) {
         val available = StatFs(stagingDir.absolutePath).availableBytes
         if (available < MINIMUM_FREE_BYTES) throw IOException("Free at least 16 MB of space before downloading")
         val token = UUID.randomUUID().toString()
@@ -64,10 +65,13 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
             throw error
         }
         return id
+    
+        }
     }
 
     @Synchronized
     fun snapshots(): List<DownloadSnapshot> {
+        synchronized(indexLock) {
         var changed = false
         val snapshots = records().map { record ->
             if (record.failure != null) {
@@ -96,10 +100,13 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
         }
         if (changed) write(snapshots.map { it.record })
         return snapshots
+    
+        }
     }
 
     @Synchronized
     fun publishCompleted(downloadId: Long): Boolean {
+        synchronized(indexLock) {
         val record = records().firstOrNull { it.downloadId == downloadId } ?: return false
         val query = DownloadManager.Query().setFilterById(downloadId)
         val published = manager.query(query).use { cursor ->
@@ -145,18 +152,24 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
             write(records().filterNot { it.downloadId == downloadId })
         }
         return published
+    
+        }
     }
 
     @Synchronized
     fun cancel(downloadId: Long) {
+        synchronized(indexLock) {
         val record = records().firstOrNull { it.downloadId == downloadId } ?: return
         manager.remove(downloadId)
         File(stagingDir, record.stagingName).delete()
         write(records().filterNot { it.downloadId == downloadId })
+    
+        }
     }
 
     @Synchronized
     fun retry(downloadId: Long): Long {
+        synchronized(indexLock) {
         val record = records().firstOrNull { it.downloadId == downloadId }
             ?: throw IOException("Download is no longer available")
         val query = DownloadManager.Query().setFilterById(downloadId)
@@ -178,6 +191,8 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
             throw error
         }
         return replacement
+    
+        }
     }
 
     private fun fail(record: DownloadRecord, message: String) {
@@ -247,5 +262,10 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
         else -> "Download failed (code $reason). Check the link or connection, then retry."
     }
 
-    companion object { private const val MINIMUM_FREE_BYTES = 16L * 1024L * 1024L }
+    companion object {
+        // Activity and completion receiver use distinct instances. Serializing only each
+        // instance is insufficient: both edit downloads.json and the final library file.
+        private val indexLock = Any()
+        private const val MINIMUM_FREE_BYTES = 16L * 1024L * 1024L
+    }
 }

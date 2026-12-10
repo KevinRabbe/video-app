@@ -82,3 +82,10 @@ The Gradle 8.13 wrapper is checked in and used by GitHub Actions. Run `./gradlew
 - Existing internal-library downloads remain readable via a backwards-compatible lookup.
 - App-specific external files persist until delete, clear-data, or uninstall; they are not Android's temporary cache.
 - Validate a large (>1 GB) download on a physical Android device after force-stopping the app during transfer and during completion; this is still unverified.
+
+## Background download completion
+
+- A manifest-registered `DownloadCompleteReceiver` finalizes the requesting app's DownloadManager transfers when Android delivers the completion broadcast. Files are promoted to persistent app-owned storage and indexed without waiting for MainActivity to reopen. The user must still initiate every download.
+- Receiver work is off the main thread via `goAsync()`; it only validates and moves already downloaded bytes. On resumed app startup, the existing polling/finalization path remains a safety net when a device restricts background broadcasts.
+- DownloadQueue now shares a process-wide lock for queue metadata writes across the Activity and receiver instances. The library already synchronizes its index across instances.
+- Instrumented DownloadManager test now verifies that an MP4 appears in the offline library automatically after system completion, without manually calling `publishCompleted`. Confirm actual behavior in the next emulator run before claiming success.

@@ -35,15 +35,13 @@ class DownloadPipelineInstrumentedTest {
             val downloadId = manager.enqueue(server.url("test.mp4"), "Loopback test MP4")
             val videoId = "download-$downloadId"
             try {
-                assertTrue("The system downloader must finish the MP4 transfer", eventually(45_000) {
+                assertTrue("Completed MP4 should be published without opening the app", eventually(45_000) {
                     val snapshot = manager.snapshots().firstOrNull { it.record.downloadId == downloadId }
                     if (snapshot?.state == DownloadState.FAILED) {
                         throw AssertionError("DownloadManager failed: ${snapshot.detail}")
                     }
-                    snapshot?.state == DownloadState.COMPLETE
+                    store.find(videoId) != null
                 })
-                assertTrue("Incomplete/staged downloads must never enter library", store.find(videoId) == null)
-                assertTrue("Finalization should succeed", manager.publishCompleted(downloadId))
                 val saved = store.find(videoId)
                 assertNotNull("Downloaded file must be in the offline library", saved)
                 assertTrue(store.fileFor(saved!!).isFile)
