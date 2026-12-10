@@ -131,8 +131,8 @@ class MainActivity : ComponentActivity() {
                         saveUrlButton.isEnabled = true
                         status.text = result.fold(
                             onSuccess = {
-                                if (wifiOnly) "Download queued (Wi-Fi only). Android will retry interruptions."
-                                else "Download queued (mobile data allowed). Android will retry interruptions."
+                                if (wifiOnly) "Download queued (unmetered networks only)."
+                                else "Download queued (metered data allowed)."
                             },
                             onFailure = { "Could not start download: " + (it.message ?: "Unknown error") }
                         )

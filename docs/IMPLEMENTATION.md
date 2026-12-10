@@ -109,3 +109,5 @@ The Gradle 8.13 wrapper is checked in and used by GitHub Actions. Run `./gradlew
 ## Repeatable offline startup profiling
 
 Android emulator CI reinstalls the debug APK after instrumentation and then performs six `am start -W` launches under airplane mode, force-stopping the app before each launch. It captures the fresh-install first launch separately from five repeated cold-process launches, reporting the repeated median and maximum. The artifacts contain raw Android startup output and derived summaries. This measures Android's activity launch timing, **not** end-to-end video decoding or behavior on a physical device. No fixed latency threshold is imposed before an emulator baseline exists.
+
+**Precision about Android network rules:** The UI says **unmetered connections only** rather than promising Wi-Fi transport specifically. Android DownloadManager's `setAllowedOverMetered(false)` blocks networks Android classifies as metered, including some Wi-Fi hotspots; an unmetered connection (usually home Wi-Fi) remains eligible. This distinction follows the Android API contract. It is not a custom cellular-vs-Wi-Fi network monitor.

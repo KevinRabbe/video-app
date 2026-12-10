@@ -248,7 +248,7 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
             "Downloading ${bytes * 100 / total}%"
         } else "Downloading ${bytes / 1024} KB"
         DownloadManager.STATUS_PAUSED -> if (wifiOnly) {
-            "Paused; waiting for Wi-Fi or Android retry"
+            "Paused; waiting for unmetered network or retry"
         } else "Paused; Android will retry when possible"
         DownloadManager.STATUS_SUCCESSFUL -> "Finishing download…"
         else -> "Preparing download"
