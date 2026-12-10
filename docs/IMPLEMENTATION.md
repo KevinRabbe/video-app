@@ -10,7 +10,7 @@
 - Explicit delete with confirmation; no automatic deletion.
 - Unit tests for resume checkpoint and CI debug APK build.
 
-**Current validation:** Code committed; actual Android compilation and on-device behavior must be confirmed by GitHub Actions and manual smoke tests. No APK is claimed working until that evidence exists.
+**Current validation:** The initial source build and unit test workflow passed on GitHub Actions on 2026-12-10 and produced a debug APK. Manual Android behavior, including PiP, still requires a device smoke test.
 
 ## M2 — User-supplied links and download manager (Codex target)
 
@@ -21,6 +21,10 @@
 - Downloaded files are added to the same local library and remain playable offline even if the source disappears.
 - Handle process death, connectivity loss and partial failures without corrupting library.
 - Do not create a nonfunctional 'Save' control.
+
+**Implementation notes:** Android Share pre-fills the URL field and still requires the user to press Save. Android DownloadManager owns the resumable network transfer and notification; the app stores its queue metadata across restarts. Completed files are checked for MP4/WebM content, copied into private persistent library storage through a `.part` file, then indexed. Incomplete files never appear in the library. Cancellation removes both the system transfer and staging file. Android retries transient interruptions; terminal failures offer Retry and Remove.
+
+**Visible limitations:** Only direct HTTP/HTTPS MP4 and WebM files are supported. A page URL (including YouTube, Aniworld, or SerienStream) is not extracted and will fail the media-type check after the server response. Unknown-length downloads rely on Android's storage error reporting after the initial 16 MB free-space check. No download is started automatically from a shared link.
 
 ## M3 — Site compatibility and optional UX refinements
 
@@ -40,6 +44,18 @@
 6. Confirm system auto brightness and hardware volume behave normally.
 7. Delete video, confirm it disappears and frees app storage.
 8. Kill app and repeat: no startup network and no cloud dependency.
+
+## Download smoke test
+
+1. Paste a permitted direct MP4 URL and save. Confirm a visible notification and changing progress.
+2. Share a direct WebM URL from a browser. Confirm it only fills the field; Save starts the transfer.
+3. Cancel a running transfer and confirm its partial file never appears in the library.
+4. Start another transfer, force-stop the app, reopen it, and confirm the system transfer is still visible and can finish.
+5. Try an HTTP page URL and confirm it is rejected as unsupported after response validation; confirm it never becomes playable.
+6. Retry a failed transfer. Confirm a successful file plays offline in airplane mode, resumes, supports PiP, and can be deleted.
+7. Test a low-storage device and confirm Android's insufficient-space failure is actionable.
+
+**Device evidence:** Not yet run in this workspace. Record Android version/device, URL type (use public/test media you are permitted to download), and results for both smoke-test sections before claiming on-device behavior.
 
 ## Build
 

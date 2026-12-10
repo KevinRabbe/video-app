@@ -6,5 +6,8 @@
     <string name="empty_library">No videos yet. Import a local video to try offline playback.</string>
     <string name="pip">Picture in Picture</string>
     <string name="close">Close</string>
+    <string name="url_hint">Paste a direct MP4 or WebM URL</string>
+    <string name="save_offline">Save for offline</string>
+    <string name="downloads">Downloads</string>
 </resources>
 

@@ -10,10 +10,10 @@ A personal, offline-first Android video library. **No ads, accounts, integrated 
 - Follow Android's system brightness and media volume. No swipe gestures that alter either.
 - Keep the library usable without any network connection.
 
-**Status:** Milestone 1 (local import/playback foundation) is being implemented. Importing website URLs, Android Share links, and host extraction are **not implemented yet**. They are separate future milestones and must not be presented as working.
+**Status:** Local import/playback is implemented. The app can accept a pasted URL or Android Share text and download direct MP4/WebM files through Android DownloadManager. Page links and streaming-site extraction are not supported.
 
 ## Development
 
-Native Kotlin Android project. Open in Android Studio with JDK 17 and Android SDK 36; build with Gradle 8.13 (`gradle :app:assembleDebug`). A GitHub Actions workflow will build and test each push and upload an unsigned-for-release but installable debug APK when successful.
+Native Kotlin Android project. Open in Android Studio with JDK 17 and Android SDK 36; build with the checked-in Gradle 8.13 wrapper (`./gradlew :app:testDebugUnitTest :app:assembleDebug`). GitHub Actions runs the same tasks and uploads an installable debug APK when successful.
 
-See [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) and [AGENTS.md](AGENTS.md) for precise acceptance criteria and next work.
+See [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) and [AGENTS.md](AGENTS.md) for acceptance criteria and device smoke tests.

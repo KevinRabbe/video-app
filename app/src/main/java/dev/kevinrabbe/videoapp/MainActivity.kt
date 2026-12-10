@@ -2,9 +2,12 @@ package dev.kevinrabbe.videoapp
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.format.DateUtils
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -14,9 +17,22 @@ import java.util.concurrent.Executors
 class MainActivity : ComponentActivity() {
     private val store by lazy { LibraryStore(applicationContext) }
     private val imports = Executors.newSingleThreadExecutor()
+    private val handler = Handler(Looper.getMainLooper())
+    private val finalizing = mutableSetOf<Long>()
+    private var downloadQueue: DownloadQueue? = null
     private lateinit var list: LinearLayout
+    private lateinit var downloadList: LinearLayout
     private lateinit var status: TextView
     private lateinit var importButton: Button
+    private lateinit var saveUrlButton: Button
+    private lateinit var urlInput: EditText
+    private val refreshDownloads = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed) return
+            renderDownloads()
+            handler.postDelayed(this, 1_500L)
+        }
+    }
 
     private val selectVideo = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -40,15 +56,132 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         list = findViewById(R.id.videoList)
+        downloadList = findViewById(R.id.downloadList)
         status = findViewById(R.id.status)
         importButton = findViewById(R.id.importVideo)
+        saveUrlButton = findViewById(R.id.saveUrl)
+        urlInput = findViewById(R.id.videoUrl)
         importButton.setOnClickListener { selectVideo.launch(arrayOf("video/*")) }
+        saveUrlButton.setOnClickListener { startDownload() }
+        handleIncomingShare(intent)
         refresh()
     }
 
     override fun onResume() {
         super.onResume()
-        if (::list.isInitialized) refresh()
+        if (::list.isInitialized) {
+            refresh()
+            renderDownloads()
+            handler.post(refreshDownloads)
+        }
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(refreshDownloads)
+        super.onPause()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingShare(intent)
+    }
+
+    private fun handleIncomingShare(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
+        val shared = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+        if (shared.isNotEmpty()) {
+            urlInput.setText(shared)
+            urlInput.setSelection(shared.length)
+            status.text = "Link received. Review it, then choose Save for offline."
+        }
+    }
+
+    private fun startDownload() {
+        when (val validation = DownloadUrlValidator.validate(urlInput.text.toString())) {
+            is UrlValidation.Invalid -> status.text = validation.message
+            is UrlValidation.Valid -> {
+                saveUrlButton.isEnabled = false
+                status.text = "Adding download…"
+                imports.execute {
+                    val result = runCatching { queue().enqueue(validation.url) }
+                    runOnUiThread {
+                        saveUrlButton.isEnabled = true
+                        status.text = result.fold(
+                            onSuccess = { "Download queued. Android will retry temporary interruptions." },
+                            onFailure = { "Could not start download: " + (it.message ?: "Unknown error") }
+                        )
+                        renderDownloads()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun queue(): DownloadQueue = downloadQueue ?: DownloadQueue(applicationContext, store)
+        .also { downloadQueue = it }
+
+    private fun renderDownloads() {
+        if (!::downloadList.isInitialized) return
+        val snapshots = runCatching { queue().snapshots() }.getOrElse {
+            downloadList.removeAllViews()
+            return
+        }
+        downloadList.removeAllViews()
+        snapshots.forEach { snapshot ->
+            if (snapshot.state == DownloadState.COMPLETE) {
+                if (finalizing.add(snapshot.record.downloadId)) {
+                    imports.execute {
+                        val result = runCatching { queue().publishCompleted(snapshot.record.downloadId) }
+                        runOnUiThread {
+                            finalizing.remove(snapshot.record.downloadId)
+                            result.onSuccess { published ->
+                                if (published) status.text = "Saved offline: ${snapshot.record.title}"
+                            }.onFailure {
+                                status.text = "Could not finish download: " + (it.message ?: "Unknown error")
+                            }
+                            refresh()
+                            renderDownloads()
+                        }
+                    }
+                }
+            }
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(TextView(this).apply {
+                text = "${snapshot.record.title} · ${snapshot.detail}"
+                setPadding(0, 4, 8, 4)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            if (snapshot.state == DownloadState.FAILED) {
+                row.addView(Button(this).apply {
+                    text = "Retry"
+                    setOnClickListener {
+                        runCatching { queue().retry(snapshot.record.downloadId) }
+                            .onSuccess { status.text = "Retry queued." }
+                            .onFailure { status.text = "Retry failed: " + it.message }
+                        renderDownloads()
+                    }
+                })
+                row.addView(Button(this).apply {
+                    text = "Remove"
+                    setOnClickListener {
+                        runCatching { queue().cancel(snapshot.record.downloadId) }
+                            .onFailure { status.text = "Could not remove download: " + it.message }
+                        renderDownloads()
+                    }
+                })
+            } else {
+                row.addView(Button(this).apply {
+                    text = "Cancel"
+                    setOnClickListener {
+                        runCatching { queue().cancel(snapshot.record.downloadId) }
+                            .onFailure { status.text = "Could not cancel download: " + it.message }
+                        renderDownloads()
+                    }
+                })
+            }
+            downloadList.addView(row)
+        }
     }
 
     private fun refresh() {
@@ -118,6 +251,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(refreshDownloads)
         imports.shutdown()
         super.onDestroy()
     }

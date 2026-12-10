@@ -63,6 +63,36 @@ class LibraryStore(private val context: Context) {
     }
 
     @Synchronized
+    fun importDownloadedFile(id: String, source: File, displayName: String, extension: String): Boolean {
+        require(id.matches(Regex("download-[0-9]+")))
+        if (!LibraryPublicationPolicy.canIndex(source.isFile, source.length(), extension)) {
+            throw IOException("Only complete, non-empty MP4 or WebM files can enter the library")
+        }
+        val existing = readIndex().firstOrNull { it.id == id }
+        if (existing != null && fileFor(existing).isFile) return true
+
+        val safeName = displayName.filterNot { it.isISOControl() || it == '/' || it == '\\' }
+            .trim().take(200).ifBlank { "Downloaded video" }
+        val destination = File(videoDir, "$id.$extension")
+        val pending = File(videoDir, "$id.part")
+        try {
+            source.inputStream().use { input -> pending.outputStream().use { output -> input.copyTo(output) } }
+            if (pending.length() == 0L) throw IOException("The downloaded video is empty")
+            if (!pending.renameTo(destination)) throw IOException("Could not finalize the downloaded video")
+            val result = StoredVideo(id, safeName, destination.name, destination.length(), 0L, 0L)
+            try {
+                writeIndex(readIndex().filterNot { it.id == id } + result)
+            } catch (error: Exception) {
+                destination.delete()
+                throw error
+            }
+            return true
+        } finally {
+            pending.delete()
+        }
+    }
+
+    @Synchronized
     fun saveProgress(id: String, positionMs: Long, durationMs: Long) {
         val records = readIndex()
         if (records.none { it.id == id }) return
