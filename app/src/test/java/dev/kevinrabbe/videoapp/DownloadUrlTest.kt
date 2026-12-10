@@ -42,7 +42,7 @@ class DownloadUrlTest {
     @Test fun extractsBrowserShareLinksWithTitles() {
         assertEquals(
             "https://cdn.example/video.mp4?token=abc",
-            SharedVideoLink.extract("My movie\\nhttps://cdn.example/video.mp4?token=abc")
+            SharedVideoLink.extract("My movie\nhttps://cdn.example/video.mp4?token=abc")
         )
         assertEquals(
             "https://www.youtube.com/watch?v=abc",
