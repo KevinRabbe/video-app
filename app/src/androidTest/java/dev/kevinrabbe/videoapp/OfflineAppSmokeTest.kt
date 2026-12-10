@@ -36,7 +36,8 @@ class OfflineAppSmokeTest {
                 assertNotNull(activity.findViewById<EditText>(R.id.videoUrl))
                 assertEquals(
                     WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE,
-                    activity.window.attributes.screenBrightness
+                    activity.window.attributes.screenBrightness,
+                    0.0001f
                 )
             }
         }
@@ -70,7 +71,8 @@ class OfflineAppSmokeTest {
                 scenario.onActivity { activity ->
                     assertEquals(
                         WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE,
-                        activity.window.attributes.screenBrightness
+                        activity.window.attributes.screenBrightness,
+                        0.0001f
                     )
                     val player = activity.findViewById<PlayerView>(R.id.playerView).player
                     assertNotNull("Media3 must initialize for a stored MP4", player)
