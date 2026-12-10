@@ -28,6 +28,26 @@ class PersistedFileMoveTest {
         }
     }
 
+    @Test fun replacesStaleDestinationWhenNewStagingExists() {
+        val root = Files.createTempDirectory("stale-video").toFile()
+        try {
+            val stage = File(root, "staging/video.part").apply {
+                parentFile!!.mkdirs()
+                writeText("valid new bytes")
+            }
+            val finished = File(root, "videos/video.mp4").apply {
+                parentFile!!.mkdirs()
+                writeText("stale")
+            }
+            PersistedFileMove.finish(stage, finished)
+            assertEquals("valid new bytes", finished.readText())
+            PersistedFileMove.finish(finished, finished) // retry when staged name is gone
+            assertEquals("valid new bytes", finished.readText())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test(expected = IOException::class)
     fun missingDownloadCannotBeIndexed() {
         val root = Files.createTempDirectory("missing-video").toFile()
