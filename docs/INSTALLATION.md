@@ -36,3 +36,7 @@ Official Android documentation: https://developer.android.com/studio/publish/app
 ## Build verification
 
 The ordinary PR CI now compiles both debug and **unsigned release** variants, testing that the optional Gradle release-signing configuration does not break builds without secrets. CI uploads only the debug APK; an unsigned release build is **not installable** and must never be shown as a personal release. The separate manual workflow verifies APK signing and is only usable after the private secrets are configured.
+
+## Updating version codes
+
+The personal GitHub Actions release workflow automatically assigns Android `versionCode` from its own monotonically increasing workflow run number (`VIDEO_APP_VERSION_CODE`). A local build can set the same environment variable to a positive integer, or uses `1` when omitted. Increasing version codes alone is **not** enough for in-place updates: the signing certificate must also match.

@@ -44,6 +44,8 @@ jobs:
           echo "VIDEO_APP_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
       - name: Build and verify signed APK
         shell: bash
+        env:
+          VIDEO_APP_VERSION_CODE: ${{ github.run_number }}
         run: |
           set -euo pipefail
           chmod +x ./gradlew

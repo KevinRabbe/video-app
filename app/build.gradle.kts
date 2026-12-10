@@ -15,6 +15,11 @@ if (!personalSigningReady && signingValues.any { !it.isNullOrBlank() }) {
     error("Personal APK signing is incomplete: configure all VIDEO_APP_KEYSTORE_* and VIDEO_APP_KEY_* variables.")
 }
 
+val personalVersionCode = System.getenv("VIDEO_APP_VERSION_CODE")?.let { supplied ->
+    supplied.toIntOrNull()?.takeIf { it > 0 }
+        ?: error("VIDEO_APP_VERSION_CODE must be a positive integer.")
+} ?: 1
+
 android {
     namespace = "dev.kevinrabbe.videoapp"
     compileSdk = 36
@@ -23,7 +28,7 @@ android {
         applicationId = "dev.kevinrabbe.videoapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
+        versionCode = personalVersionCode
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
