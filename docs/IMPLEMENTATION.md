@@ -137,3 +137,9 @@ Emulator run #11 executed all 9 Android instrumentation tests with zero failures
 
 - Video rename and delete now execute their JSON index and filesystem work on the existing serialized executor rather than on the main/UI thread. This keeps the player/library screen responsive while storage is busy.
 - After completion, MainActivity reports the result and schedules the same async library refresh. A failed delete leaves the visible row in place, rather than implying it was deleted.
+
+## Configuration-change playback recovery
+
+- PlaybackActivity saves its current position in Android's saved-instance-state Bundle as well as the persistent library checkpoint. This ensures a recreation doesn't depend on a concurrent JSON write having finished first.
+- Added a device-test that seeks to 12 seconds, recreates the Activity and verifies the new Media3 player retains at least 11 seconds.
+- Video bytes and persistent resume metadata continue to use the same local-only library regardless of configuration changes.

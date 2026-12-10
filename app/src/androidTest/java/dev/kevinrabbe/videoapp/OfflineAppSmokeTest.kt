@@ -157,6 +157,32 @@ class OfflineAppSmokeTest {
     }
 
     @Test
+    fun playerRetainsSeekPositionThroughActivityRecreation() {
+        val id = createFixtureVideo()
+        try {
+            val intent = Intent(app, PlaybackActivity::class.java)
+                .putExtra(PlaybackActivity.EXTRA_VIDEO_ID, id)
+            ActivityScenario.launch<PlaybackActivity>(intent).use { scenario ->
+                scenario.onActivity { activity ->
+                    val player = activity.findViewById<PlayerView>(R.id.playerView).player!!
+                    player.pause()
+                    player.seekTo(12_000)
+                }
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    val newPlayer = activity.findViewById<PlayerView>(R.id.playerView).player!!
+                    assertTrue(
+                        "Playback position should survive Activity recreation",
+                        newPlayer.currentPosition >= 11_000L
+                    )
+                }
+            }
+        } finally {
+            LibraryStore(app).remove(id)
+        }
+    }
+
+    @Test
     fun landscapeToggleDoesNotOverrideBrightness() {
         val id = createFixtureVideo()
         try {

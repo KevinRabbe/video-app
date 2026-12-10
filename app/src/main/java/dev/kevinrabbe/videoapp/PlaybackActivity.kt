@@ -23,7 +23,10 @@ import androidx.media3.ui.PlayerView
 import kotlin.math.roundToInt
 
 class PlaybackActivity : ComponentActivity() {
-    companion object { const val EXTRA_VIDEO_ID = "video_id" }
+    companion object {
+        const val EXTRA_VIDEO_ID = "video_id"
+        private const val STATE_POSITION_MS = "offline_playback_position_ms"
+    }
 
     private val store by lazy { LibraryStore(applicationContext) }
     private lateinit var playerView: PlayerView
@@ -96,7 +99,10 @@ class PlaybackActivity : ComponentActivity() {
             }
         })
         exo.prepare()
-        exo.seekTo(PlaybackCheckpoint.resumeAt(item.positionMs, item.durationMs))
+        val recoveredPosition = if (savedInstanceState?.containsKey(STATE_POSITION_MS) == true) {
+            savedInstanceState.getLong(STATE_POSITION_MS)
+        } else item.positionMs
+        exo.seekTo(PlaybackCheckpoint.resumeAt(recoveredPosition, item.durationMs))
         exo.playWhenReady = true
         updatePictureInPictureSettings()
         checkpointHandler.postDelayed(checkpoint, 8_000L)
@@ -163,6 +169,7 @@ class PlaybackActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("manual_landscape", manualLandscape)
+        player?.let { outState.putLong(STATE_POSITION_MS, it.currentPosition.coerceAtLeast(0L)) }
         super.onSaveInstanceState(outState)
     }
 
