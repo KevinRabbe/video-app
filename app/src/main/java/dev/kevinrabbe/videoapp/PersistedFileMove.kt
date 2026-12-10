@@ -6,8 +6,9 @@ import java.io.IOException
 /** Idempotent publication of a completed download to permanent app-specific storage. */
 object PersistedFileMove {
     fun finish(staged: File, destination: File) {
-        // If we crashed after moving but before recording it in JSON, replay the indexing step.
-        if (destination.isFile && destination.length() > 0) return
+        // Recovery: after an atomic rename, the staging file is gone but the finished file exists.
+        if (staged.absoluteFile == destination.absoluteFile && destination.isFile && destination.length() > 0) return
+        if (!staged.isFile && destination.isFile && destination.length() > 0) return
         if (!staged.isFile || staged.length() == 0L) throw IOException("Downloaded file unavailable")
         val dir = destination.parentFile ?: throw IOException("Invalid download destination")
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Cannot create video directory")
