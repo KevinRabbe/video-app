@@ -94,7 +94,8 @@ class MainActivity : ComponentActivity() {
         importButton.setOnClickListener { selectVideo.launch(arrayOf("video/*")) }
         saveUrlButton.setOnClickListener { startDownload() }
         handleIncomingShare(intent)
-        refresh()
+        // onResume will render once after creation (and again when returning from playback).
+        // Avoid double-reading and double-building the library during cold startup.
     }
 
     override fun onResume() {
