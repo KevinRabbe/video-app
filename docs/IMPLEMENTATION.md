@@ -143,3 +143,8 @@ Emulator run #11 executed all 9 Android instrumentation tests with zero failures
 - PlaybackActivity saves its current position in Android's saved-instance-state Bundle as well as the persistent library checkpoint. This ensures a recreation doesn't depend on a concurrent JSON write having finished first.
 - Added a device-test that seeks to 12 seconds, recreates the Activity and verifies the new Media3 player retains at least 11 seconds.
 - Video bytes and persistent resume metadata continue to use the same local-only library regardless of configuration changes.
+
+## Automatic Home-to-PiP verification
+
+- Added an Android 12+ emulator test that plays a local file, sends the system Home key, requires automatic Picture-in-Picture entry and verifies the Media3 player remains playing. The existing explicit PiP-button test remains separate.
+- Run against a device or emulator with system PiP enabled. A green build alone cannot verify the automatic transition; inspect the instrumentation result.

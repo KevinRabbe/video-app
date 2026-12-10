@@ -208,6 +208,36 @@ class OfflineAppSmokeTest {
     }
 
     @Test
+    fun homeActionAutomaticallyEntersPipWhenVideoIsPlaying() {
+        assumeTrue(
+            "Automatic PiP requires Android 12+ and system PiP support",
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                app.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        )
+        val id = createFixtureVideo()
+        try {
+            val intent = Intent(app, PlaybackActivity::class.java)
+                .putExtra(PlaybackActivity.EXTRA_VIDEO_ID, id)
+            ActivityScenario.launch<PlaybackActivity>(intent).use { scenario ->
+                val activityRef = AtomicReference<PlaybackActivity>()
+                scenario.onActivity { activityRef.set(it) }
+                assertTrue("Offline file should play before Home", eventually(15_000) {
+                    activityRef.get()?.findViewById<PlayerView>(R.id.playerView)?.player?.isPlaying == true
+                })
+                instrumentation.uiAutomation.executeShellCommand("input keyevent KEYCODE_HOME").close()
+                assertTrue("Home should automatically enter system PiP", eventually(12_000) {
+                    activityRef.get()?.isInPictureInPictureMode == true
+                })
+                assertTrue("Playback must continue in automatic PiP", eventually(5_000) {
+                    activityRef.get()?.findViewById<PlayerView>(R.id.playerView)?.player?.isPlaying == true
+                })
+            }
+        } finally {
+            LibraryStore(app).remove(id)
+        }
+    }
+
+    @Test
     fun pipButtonEntersPictureInPictureDuringOfflinePlayback() {
         assumeTrue(
             "PiP is not available on this Android emulator",
