@@ -25,11 +25,17 @@ class LibraryStore(private val context: Context) {
     private val videoDir = File(context.filesDir, "videos").apply { mkdirs() }
     private val index = AtomicFile(File(context.filesDir, "library.json"))
 
-    @Synchronized
-    fun all(): List<StoredVideo> = readIndex()
+    companion object {
+        // PlaybackActivity and MainActivity have different LibraryStore instances.
+        // Lock the complete read-modify-write transaction, not just individual writes.
+        private val indexLock = Any()
+    }
 
-    @Synchronized
-    fun find(id: String): StoredVideo? = readIndex().firstOrNull { it.id == id }
+    fun all(): List<StoredVideo> = synchronized(indexLock) { readIndex() }
+
+    fun find(id: String): StoredVideo? = synchronized(indexLock) {
+        readIndex().firstOrNull { it.id == id }
+    }
 
     fun fileFor(item: StoredVideo): File {
         // Preserve access to older downloads previously copied into internal storage.
@@ -64,7 +70,7 @@ class LibraryStore(private val context: Context) {
             if (!pending.renameTo(destination)) throw IOException("Could not save the selected video")
             val result = StoredVideo(id, name, destination.name, destination.length(), 0L, 0L)
             try {
-                writeIndex(readIndex() + result)
+                synchronized(indexLock) { writeIndex(readIndex() + result) }
             } catch (error: Exception) {
                 destination.delete()
                 throw error
@@ -77,6 +83,7 @@ class LibraryStore(private val context: Context) {
 
     @Synchronized
     fun importDownloadedFile(id: String, source: File, displayName: String, extension: String): Boolean {
+        synchronized(indexLock) {
         require(id.matches(Regex("download-[0-9]+")))
         val existing = readIndex().firstOrNull { it.id == id }
         if (existing != null && fileFor(existing).isFile) return true
@@ -99,10 +106,12 @@ class LibraryStore(private val context: Context) {
         // available for re-indexing when the DownloadManager completion is rediscovered.
         writeIndex(readIndex().filterNot { it.id == id } + record)
         return true
+        }
     }
 
     @Synchronized
     fun saveProgress(id: String, positionMs: Long, durationMs: Long) {
+        synchronized(indexLock) {
         val records = readIndex()
         if (records.none { it.id == id }) return
         writeIndex(records.map {
@@ -111,15 +120,18 @@ class LibraryStore(private val context: Context) {
                 durationMs = durationMs.coerceAtLeast(0L)
             ) else it
         })
+        }
     }
 
     @Synchronized
     fun remove(id: String) {
+        synchronized(indexLock) {
         val records = readIndex()
         val record = records.firstOrNull { it.id == id } ?: return
         val file = fileFor(record)
         if (file.exists() && !file.delete()) throw IOException("Unable to delete video")
         writeIndex(records.filterNot { it.id == id })
+        }
     }
 
     private fun displayName(uri: Uri): String {

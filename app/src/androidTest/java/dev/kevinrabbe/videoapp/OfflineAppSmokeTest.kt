@@ -3,6 +3,7 @@ package dev.kevinrabbe.videoapp
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ActivityInfo
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
@@ -82,6 +83,31 @@ class OfflineAppSmokeTest {
             val saved = LibraryStore(app).find(id)
             assertNotNull(saved)
             assertTrue("A closed video must retain its playback position", saved!!.positionMs >= 8_000)
+        } finally {
+            LibraryStore(app).remove(id)
+        }
+    }
+
+    @Test
+    fun landscapeToggleDoesNotOverrideBrightness() {
+        val id = createFixtureVideo()
+        try {
+            val intent = Intent(app, PlaybackActivity::class.java)
+                .putExtra(PlaybackActivity.EXTRA_VIDEO_ID, id)
+            ActivityScenario.launch<PlaybackActivity>(intent).use { scenario ->
+                scenario.onActivity { activity ->
+                    val rotate = activity.findViewById<Button>(R.id.rotateVideo)
+                    assertNotNull(rotate)
+                    rotate.performClick()
+                    assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
+                        activity.requestedOrientation)
+                    assertEquals(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE,
+                        activity.window.attributes.screenBrightness, 0.0001f)
+                    rotate.performClick()
+                    assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,
+                        activity.requestedOrientation)
+                }
+            }
         } finally {
             LibraryStore(app).remove(id)
         }

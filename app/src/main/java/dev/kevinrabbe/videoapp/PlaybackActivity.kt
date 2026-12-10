@@ -1,6 +1,7 @@
 package dev.kevinrabbe.videoapp
 
 import android.app.PictureInPictureParams
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
@@ -39,6 +40,7 @@ class PlaybackActivity : ComponentActivity() {
         }
     }
     private var videoAspectRatio = Rational(16, 9)
+    private var manualLandscape = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,6 +56,20 @@ class PlaybackActivity : ComponentActivity() {
         actions = findViewById(R.id.playbackActions)
         findViewById<Button>(R.id.closePlayer).setOnClickListener { finish() }
         findViewById<Button>(R.id.enterPip).setOnClickListener { enterPip() }
+        manualLandscape = savedInstanceState?.getBoolean("manual_landscape") ?: false
+        if (manualLandscape) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        findViewById<Button>(R.id.rotateVideo).apply {
+            text = if (manualLandscape) getString(R.string.follow_orientation)
+                else getString(R.string.landscape)
+            setOnClickListener {
+                manualLandscape = !manualLandscape
+                requestedOrientation = if (manualLandscape)
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                text = if (manualLandscape) getString(R.string.follow_orientation)
+                    else getString(R.string.landscape)
+            }
+        }
 
         val exo = ExoPlayer.Builder(this).build()
         player = exo
@@ -141,6 +157,11 @@ class PlaybackActivity : ComponentActivity() {
         if (!isInPictureInPictureMode) player?.pause()
         persistPosition()
         super.onStop()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("manual_landscape", manualLandscape)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onDestroy() {
