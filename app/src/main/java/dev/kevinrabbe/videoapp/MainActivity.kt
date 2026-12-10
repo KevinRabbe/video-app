@@ -7,6 +7,7 @@ import android.os.Looper
 import android.text.format.DateUtils
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.PopupMenu
@@ -28,7 +29,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var status: TextView
     private lateinit var importButton: Button
     private lateinit var saveUrlButton: Button
+    private lateinit var wifiOnlyCheckbox: CheckBox
     private lateinit var urlInput: EditText
+    private val downloadPrefs by lazy { getSharedPreferences("download_settings", MODE_PRIVATE) }
     private val refreshDownloads = object : Runnable {
         override fun run() {
             if (isFinishing || isDestroyed) return
@@ -63,6 +66,11 @@ class MainActivity : ComponentActivity() {
         status = findViewById(R.id.status)
         importButton = findViewById(R.id.importVideo)
         saveUrlButton = findViewById(R.id.saveUrl)
+        wifiOnlyCheckbox = findViewById(R.id.wifiOnlyDownloads)
+        wifiOnlyCheckbox.isChecked = downloadPrefs.getBoolean("wifi_only", true)
+        wifiOnlyCheckbox.setOnCheckedChangeListener { _, checked ->
+            downloadPrefs.edit().putBoolean("wifi_only", checked).apply()
+        }
         urlInput = findViewById(R.id.videoUrl)
         importButton.setOnClickListener { selectVideo.launch(arrayOf("video/*")) }
         saveUrlButton.setOnClickListener { startDownload() }
@@ -114,14 +122,18 @@ class MainActivity : ComponentActivity() {
                     status.text = unsupported
                     return
                 }
+                val wifiOnly = wifiOnlyCheckbox.isChecked
                 saveUrlButton.isEnabled = false
                 status.text = "Adding download…"
                 imports.execute {
-                    val result = runCatching { queue().enqueue(validation.url) }
+                    val result = runCatching { queue().enqueue(validation.url, wifiOnly = wifiOnly) }
                     runOnUiThread {
                         saveUrlButton.isEnabled = true
                         status.text = result.fold(
-                            onSuccess = { "Download queued. Android will retry temporary interruptions." },
+                            onSuccess = {
+                                if (wifiOnly) "Download queued (Wi-Fi only). Android will retry interruptions."
+                                else "Download queued (mobile data allowed). Android will retry interruptions."
+                            },
                             onFailure = { "Could not start download: " + (it.message ?: "Unknown error") }
                         )
                         requestDownloadsRefresh()

@@ -32,7 +32,7 @@ class DownloadPipelineInstrumentedTest {
         LocalVideoServer(payload, "video/mp4").use { server ->
             val store = LibraryStore(app)
             val manager = DownloadQueue(app, store)
-            val downloadId = manager.enqueue(server.url("test.mp4"), "Loopback test MP4")
+            val downloadId = manager.enqueue(server.url("test.mp4"), "Loopback test MP4", wifiOnly = false)
             val videoId = "download-$downloadId"
             try {
                 assertTrue("Completed MP4 should be published without opening the app", eventually(45_000) {
@@ -65,7 +65,7 @@ class DownloadPipelineInstrumentedTest {
         LocalVideoServer(html, "video/mp4").use { server ->
             val store = LibraryStore(app)
             val manager = DownloadQueue(app, store)
-            val downloadId = manager.enqueue(server.url("fake.mp4"), "Fake MP4")
+            val downloadId = manager.enqueue(server.url("fake.mp4"), "Fake MP4", wifiOnly = false)
             val videoId = "download-$downloadId"
             try {
                 assertTrue("The system downloader must finish or reject the response", eventually(45_000) {
@@ -77,6 +77,9 @@ class DownloadPipelineInstrumentedTest {
                 val retryId = manager.retry(downloadId)
                 try {
                     assertTrue("Retry should create a new system download", retryId != downloadId)
+                    assertEquals(false, manager.snapshots().firstOrNull {
+                        it.record.downloadId == retryId
+                    }?.record?.wifiOnly)
                     assertFalse("Replaced download should leave the queue",
                         manager.snapshots().any { it.record.downloadId == downloadId })
                 } finally {

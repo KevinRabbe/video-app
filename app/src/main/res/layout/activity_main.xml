@@ -27,6 +27,13 @@
         android:inputType="textUri"
         android:maxLines="1" />
 
+    <CheckBox
+        android:id="@+id/wifiOnlyDownloads"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:checked="true"
+        android:text="@string/wifi_only_downloads" />
+
     <Button
         android:id="@+id/saveUrl"
         android:layout_width="match_parent"

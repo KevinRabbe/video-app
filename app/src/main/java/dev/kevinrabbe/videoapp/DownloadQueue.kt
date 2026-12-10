@@ -16,7 +16,9 @@ data class DownloadRecord(
     val url: String,
     val title: String,
     val stagingName: String,
-    val failure: String? = null
+    val failure: String? = null,
+    // Existing pre-setting records migrate to false because they were originally unrestricted.
+    val wifiOnly: Boolean = true
 )
 
 data class DownloadSnapshot(
@@ -44,7 +46,7 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
     }
 
     @Synchronized
-    fun enqueue(url: String, title: String = DownloadFilePolicy.title(url)): Long {
+    fun enqueue(url: String, title: String = DownloadFilePolicy.title(url), wifiOnly: Boolean = true): Long {
         synchronized(indexLock) {
             val available = StatFs(stagingDir.absolutePath).availableBytes
             if (available < MINIMUM_FREE_BYTES) throw IOException("Free at least 16 MB of space before downloading")
@@ -55,10 +57,11 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
                 .setDescription("Saving a direct MP4 or WebM file")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setAllowedOverRoaming(false)
+                .setAllowedOverMetered(!wifiOnly)
                 .setDestinationInExternalFilesDir(appContext, "download-staging", stagingName)
             val id = manager.enqueue(request)
             try {
-                write(records() + DownloadRecord(id, url, title, stagingName))
+                write(records() + DownloadRecord(id, url, title, stagingName, wifiOnly = wifiOnly))
             } catch (error: Exception) {
                 manager.remove(id)
                 File(stagingDir, stagingName).delete()
@@ -92,7 +95,7 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
                             val updated = if (error == null) record else record.copy(failure = error)
                             if (updated != record) changed = true
                             val state = DownloadStatePolicy.resolve(status, updated.failure)
-                            DownloadSnapshot(updated, status, state, bytes, total, error ?: statusText(status, bytes, total))
+                            DownloadSnapshot(updated, status, state, bytes, total, error ?: statusText(status, bytes, total, updated.wifiOnly))
                         }
                     }
                 }
@@ -179,7 +182,7 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
             }
             // Keep the original URL and failure details until the replacement was queued.
             // A low-storage or DownloadManager error must not erase the only retryable record.
-            val replacement = enqueue(record.url, record.title)
+            val replacement = enqueue(record.url, record.title, record.wifiOnly)
             try {
                 cancel(downloadId)
             } catch (error: Exception) {
@@ -211,7 +214,8 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
             val item = array.getJSONObject(index)
             DownloadRecord(
                 item.getLong("downloadId"), item.getString("url"), item.getString("title"),
-                item.getString("stagingName"), item.optString("failure").takeIf { it.isNotBlank() }
+                item.getString("stagingName"), item.optString("failure").takeIf { it.isNotBlank() },
+                item.optBoolean("wifiOnly", false)
             )
         }
     }
@@ -225,6 +229,7 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
                 put("title", record.title)
                 put("stagingName", record.stagingName)
                 put("failure", record.failure)
+                put("wifiOnly", record.wifiOnly)
             })
         }
         val stream = recordsFile.startWrite()
@@ -237,12 +242,14 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
         }
     }
 
-    private fun statusText(status: Int, bytes: Long, total: Long): String = when (status) {
+    private fun statusText(status: Int, bytes: Long, total: Long, wifiOnly: Boolean): String = when (status) {
         DownloadManager.STATUS_PENDING -> "Waiting to start"
         DownloadManager.STATUS_RUNNING -> if (total > 0) {
             "Downloading ${bytes * 100 / total}%"
         } else "Downloading ${bytes / 1024} KB"
-        DownloadManager.STATUS_PAUSED -> "Paused; Android will retry when possible"
+        DownloadManager.STATUS_PAUSED -> if (wifiOnly) {
+            "Paused; waiting for Wi-Fi or Android retry"
+        } else "Paused; Android will retry when possible"
         DownloadManager.STATUS_SUCCESSFUL -> "Finishing download…"
         else -> "Preparing download"
     }

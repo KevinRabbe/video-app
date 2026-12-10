@@ -96,3 +96,12 @@ The Gradle 8.13 wrapper is checked in and used by GitHub Actions. Run `./gradlew
 - The receiver is now exported so Android's separately-UID DownloadProvider can deliver the broadcast. The handler is intentionally defensive: it acts **only** on an existing queue download ID and re-queries Android DownloadManager for `STATUS_SUCCESSFUL`, checks file bytes/MIME, and publishes only a file staged under the app-owned directory. A forged broadcast cannot create or authorize a new download.
 - MainActivity polls only metadata and updates the library when video IDs change, so the finished file appears in an already-open library without redrawing rows on every poll.
 - The fixed behavior remains unverified until the follow-up emulator run passes.
+
+## Wi-Fi-only download protection
+
+- New direct downloads default to **Wi-Fi-only** to avoid accidental cellular data charges. Users can uncheck the setting explicitly on the main screen before saving a URL.
+- The choice is persisted using Android SharedPreferences; it applies to **newly queued** downloads and does not retroactively alter active transfers.
+- DownloadManager handles network restrictions natively via `setAllowedOverMetered(!wifiOnly)`; roaming stays disallowed regardless of this preference.
+- The network preference is saved per download record and carried through manual retries. Legacy queue records without the field retain their original metered-allowed behavior, avoiding silent changes to existing transfers.
+- Emulator localhost download tests explicitly permit metered networking because the emulator's network metering classification may differ from Wi-Fi on a physical phone.
+- Run a real phone test toggling Wi-Fi off during a download, verifying no mobile-data transfer occurs when Wi-Fi-only is enabled.

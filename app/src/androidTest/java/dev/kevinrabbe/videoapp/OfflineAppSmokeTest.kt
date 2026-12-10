@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ActivityInfo
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ActivityScenario
@@ -59,6 +60,30 @@ class OfflineAppSmokeTest {
                 )
                 assertTrue(LibraryStore(app).all().none { it.id.startsWith("download-") && it.name == "offline" })
             }
+        }
+    }
+
+    @Test
+    fun wifiOnlyPreferenceDefaultsToSafeNetworkAndPersistsAcrossRecreate() {
+        val prefs = app.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
+        val oldValue = prefs.getBoolean("wifi_only", true)
+        try {
+            prefs.edit().remove("wifi_only").commit()
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val setting = activity.findViewById<CheckBox>(R.id.wifiOnlyDownloads)
+                    assertTrue("Default must not allow metered mobile downloads", setting.isChecked)
+                    setting.isChecked = false
+                    assertEquals(false, prefs.getBoolean("wifi_only", true))
+                }
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    assertEquals(false,
+                        activity.findViewById<CheckBox>(R.id.wifiOnlyDownloads).isChecked)
+                }
+            }
+        } finally {
+            prefs.edit().putBoolean("wifi_only", oldValue).commit()
         }
     }
 
