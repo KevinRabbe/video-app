@@ -34,7 +34,8 @@
             android:id="@+id/enterPip"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/pip" />
+            android:text="@string/pip"
+            android:contentDescription="@string/pip_accessibility" />
     </LinearLayout>
 </FrameLayout>
 

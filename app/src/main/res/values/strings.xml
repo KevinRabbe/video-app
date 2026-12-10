@@ -4,7 +4,8 @@
     <string name="library">Offline library</string>
     <string name="import_video">Import a video file</string>
     <string name="empty_library">No videos yet. Import a local video to try offline playback.</string>
-    <string name="pip">Picture in Picture</string>
+    <string name="pip">PiP</string>
+    <string name="pip_accessibility">Picture in Picture</string>
     <string name="landscape">Landscape</string>
     <string name="follow_orientation">Auto rotate</string>
     <string name="close">Close</string>
