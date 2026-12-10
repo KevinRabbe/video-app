@@ -55,14 +55,16 @@
 6. Retry a failed transfer. Confirm a successful file plays offline in airplane mode, resumes, supports PiP, and can be deleted.
 7. Test a low-storage device and confirm Android's insufficient-space failure is actionable.
 
-**Device evidence:** Not yet run in this workspace. Record Android version/device, URL type (use public/test media you are permitted to download), and results for both smoke-test sections before claiming on-device behavior.
+**Device evidence (2026-12-10):** Android 15 (API 35) emulator run #5 completed all **7 instrumented tests**, with zero failures and zero skips (https://github.com/KevinRabbe/video-app/actions/runs/48649643120). These cover local MP4 playback/resume, PiP, browser sharing, landscape rotation, system-brightness preservation, a real localhost HTTP MP4 download and fake-MP4 rejection. This does **not** substitute for tests on a real phone or against permitted external hosts.
+
+**Startup measurement:** Run #5's instrumentation succeeded, but its post-test `am start -W` reported a missing activity because the instrumentation runner had uninstalled the app. The CI workflow now explicitly reinstalls the APK after tests and requires `Status: ok` and a numeric `TotalTime`. Do not report a startup figure until that corrected workflow passes.
 
 ## Build
 
 JDK 17; Android SDK Platform 36; Gradle 8.13; AGP 8.13.2; Kotlin 2.2.21; Media3 1.11.1.
 
 Use Android Studio or `gradle :app:testDebugUnitTest :app:assembleDebug`.
-The GitHub Actions workflow builds without a checked-in Gradle wrapper binary; a conventional Gradle wrapper should be generated and checked in once via `gradle wrapper --gradle-version 8.13`.
+The Gradle 8.13 wrapper is checked in and used by GitHub Actions. Run `./gradlew :app:testDebugUnitTest :app:assembleDebug` on macOS/Linux, or `gradlew.bat :app:testDebugUnitTest :app:assembleDebug` on Windows.
 
 
 ## Post-handoff hardening (ChatGPT)

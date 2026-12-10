@@ -48,12 +48,19 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
+            set -euo pipefail
             chmod +x gradlew
             ./gradlew :app:connectedDebugAndroidTest --stacktrace
+            # Instrumentation may uninstall the target APK during cleanup.
+            # Install explicitly, otherwise am start -W can report "Activity class does not exist".
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
             echo "=== Offline cold-start diagnostic (no startup network needed) ==="
             adb shell cmd connectivity airplane-mode enable
             adb shell am force-stop dev.kevinrabbe.videoapp
             adb shell am start -W -n dev.kevinrabbe.videoapp/.MainActivity | tee offline-startup.txt
+            # ADB can return exit code 0 even when am start reports an Android error.
+            grep -q '^Status: ok' offline-startup.txt
+            grep -Eq '^TotalTime: [0-9]+' offline-startup.txt
       - name: Upload emulator reports
         if: always()
         uses: actions/upload-artifact@v4
