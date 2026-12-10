@@ -125,3 +125,10 @@ See [SOURCE_ADAPTERS.md](SOURCE_ADAPTERS.md) for a current comparison of NewPipe
 ## Startup CI correction, December 11
 
 Emulator run #11 executed all 9 Android instrumentation tests with zero failures, but the workflow subsequently failed during the startup benchmark. The emulator-runner action executes script entries individually through `sh -c`, so an inline multiline `for` loop was split at its first line and produced an "expecting done" syntax error. The benchmark has been moved into `.github/scripts/offline-startup-benchmark.sh`, invoked as a single `bash` command, to support the loop and Python heredoc correctly. Re-run the workflow before reporting repeated launch timings.
+
+## Asynchronous offline library load
+
+- MainActivity renders a lightweight local shell and "Loading offline library…" placeholder immediately. It reads/parses `library.json` through the existing single-threaded executor, not the UI thread. Only view rendering happens on UI.
+- Generation tokens drop outdated in-flight read results after subsequent refresh requests; returning from playback, rename, delete, receiver finalization, and local-file import still refresh through the same asynchronous path.
+- Added an Android instrumentation test that stores a fixture MP4 before launching MainActivity and verifies its row appears without manually reopening the screen.
+- The six-sample emulator baseline before this change was 6387 ms first-after-install, and 4039/4999/5115/5159/3788 ms (4999 ms median) for repeated process starts on Android API 35. Do **not** attribute a speedup to this change until a fresh benchmark has run. The emulator timings include Android framework/emulator overhead and are not physical-phone latency promises.

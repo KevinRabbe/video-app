@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
     private val finalizing = mutableSetOf<Long>()
     private var lastDownloadRowsKey: String? = null
     private var lastRenderedVideoIds: Set<String> = emptySet()
+    private var libraryRequestGeneration = 0L
     private var downloadQueue: DownloadQueue? = null
     private var downloadsVisible = false
     private lateinit var list: LinearLayout
@@ -81,6 +82,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         list = findViewById(R.id.videoList)
+        list.addView(TextView(this).apply {
+            text = getString(R.string.loading_library)
+            setPadding(0, 20, 0, 20)
+        })
         downloadList = findViewById(R.id.downloadList)
         status = findViewById(R.id.status)
         importButton = findViewById(R.id.importVideo)
@@ -313,10 +318,24 @@ class MainActivity : ComponentActivity() {
             }.show()
     }
 
+    /** Read and decode library.json on the worker; only render already-loaded data on UI. */
     private fun refresh() {
+        if (isFinishing || isDestroyed || !::list.isInitialized) return
+        val generation = ++libraryRequestGeneration
+        imports.execute {
+            val result = runCatching { store.all() }
+            runOnUiThread {
+                if (isFinishing || isDestroyed || generation != libraryRequestGeneration) {
+                    return@runOnUiThread
+                }
+                result.onSuccess { renderLibrary(it) }
+                    .onFailure { status.text = "Could not read the library: " + it.message }
+            }
+        }
+    }
+
+    private fun renderLibrary(videos: List<StoredVideo>) {
         list.removeAllViews()
-        val videos = runCatching { store.all() }
-            .getOrElse { status.text = "Could not read the library: " + it.message; return }
         lastRenderedVideoIds = videos.map { it.id }.toSet()
         if (videos.isEmpty()) {
             list.addView(TextView(this).apply {

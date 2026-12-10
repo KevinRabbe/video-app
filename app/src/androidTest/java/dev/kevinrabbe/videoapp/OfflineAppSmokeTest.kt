@@ -5,6 +5,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ActivityInfo
 import android.view.WindowManager
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -108,6 +111,29 @@ class OfflineAppSmokeTest {
             val saved = LibraryStore(app).find(id)
             assertNotNull(saved)
             assertTrue("A closed video must retain its playback position", saved!!.positionMs >= 8_000)
+        } finally {
+            LibraryStore(app).remove(id)
+        }
+    }
+
+    @Test
+    fun savedVideosAppearInLibraryAfterAsynchronousLoad() {
+        val id = createFixtureVideo()
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                val activityRef = AtomicReference<MainActivity>()
+                scenario.onActivity { activityRef.set(it) }
+                assertTrue("Background library load should render the saved video", eventually(15_000) {
+                    val activity = activityRef.get()
+                    val rows = activity.findViewById<ViewGroup>(R.id.videoList)
+                    fun containsName(view: View): Boolean =
+                        (view is TextView && view.text.toString().contains("Offline smoke test")) ||
+                            (view is ViewGroup && (0 until view.childCount).any {
+                                containsName(view.getChildAt(it))
+                            })
+                    containsName(rows)
+                })
+            }
         } finally {
             LibraryStore(app).remove(id)
         }
