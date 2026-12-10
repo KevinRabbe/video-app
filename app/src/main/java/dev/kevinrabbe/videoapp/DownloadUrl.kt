@@ -83,7 +83,7 @@ object LibraryPublicationPolicy {
 
 /** Text shares from browsers may include a human title before the actual link. */
 object SharedVideoLink {
-    private val urlPattern = Regex("""https?://[^\\s<>"']+""", RegexOption.IGNORE_CASE)
+    private val urlPattern = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
 
     fun extract(text: String): String? =
         urlPattern.findAll(text).mapNotNull { match ->
