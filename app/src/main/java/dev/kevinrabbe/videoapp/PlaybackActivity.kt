@@ -138,6 +138,8 @@ class PlaybackActivity : ComponentActivity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         actions.visibility = if (isInPictureInPictureMode) View.GONE else View.VISIBLE
         playerView.useController = !isInPictureInPictureMode
+        // Explicit PiP entry temporarily turns auto-enter off. Restore it after returning.
+        if (!isInPictureInPictureMode) updatePictureInPictureSettings()
     }
 
     private fun persistPosition() {
