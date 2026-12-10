@@ -1,7 +1,11 @@
 package dev.kevinrabbe.videoapp
 
 import android.app.PictureInPictureParams
+import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.net.Uri
 import android.os.Bundle
 import android.util.Rational
@@ -11,9 +15,11 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.ui.PlayerView
+import kotlin.math.roundToInt
 
 class PlaybackActivity : ComponentActivity() {
     companion object { const val EXTRA_VIDEO_ID = "video_id" }
@@ -24,6 +30,15 @@ class PlaybackActivity : ComponentActivity() {
     private var videoId: String? = null
     private var player: ExoPlayer? = null
     private var session: MediaSession? = null
+    private val checkpointHandler = Handler(Looper.getMainLooper())
+    private val checkpoint = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed) return
+            persistPosition()
+            checkpointHandler.postDelayed(this, 8_000L)
+        }
+    }
+    private var videoAspectRatio = Rational(16, 9)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,6 +64,17 @@ class PlaybackActivity : ComponentActivity() {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) persistPosition()
             }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                updatePictureInPictureSettings()
+            }
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    val ratio = (videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height)
+                        .coerceIn(0.42f, 2.38f)
+                    videoAspectRatio = Rational((ratio * 1000).roundToInt(), 1000)
+                    updatePictureInPictureSettings()
+                }
+            }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 Toast.makeText(this@PlaybackActivity, "Unable to play this file", Toast.LENGTH_LONG).show()
             }
@@ -56,20 +82,37 @@ class PlaybackActivity : ComponentActivity() {
         exo.prepare()
         exo.seekTo(PlaybackCheckpoint.resumeAt(item.positionMs, item.durationMs))
         exo.playWhenReady = true
+        updatePictureInPictureSettings()
+        checkpointHandler.postDelayed(checkpoint, 8_000L)
+    }
+
+    private fun pipBuilder(autoEnter: Boolean): PictureInPictureParams.Builder {
+        val builder = PictureInPictureParams.Builder().setAspectRatio(videoAspectRatio)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(autoEnter)
+        return builder
+    }
+
+    private fun updatePictureInPictureSettings() {
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            setPictureInPictureParams(pipBuilder(player?.isPlaying == true).build())
+        }
     }
 
     private fun enterPip() {
         if (isFinishing || isDestroyed) return
-        val params = PictureInPictureParams.Builder()
-            .setAspectRatio(Rational(16, 9))
-            .build()
-        runCatching { enterPictureInPictureMode(params) }
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            Toast.makeText(this, "Picture-in-Picture is not supported on this device", Toast.LENGTH_SHORT).show()
+            return
+        }
+        runCatching { enterPictureInPictureMode(pipBuilder(false).build()) }
             .onFailure { Toast.makeText(this, "Picture-in-Picture unavailable", Toast.LENGTH_SHORT).show() }
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (player?.isPlaying == true) enterPip()
+        // Android 12+ handles the smooth transition with setAutoEnterEnabled.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && player?.isPlaying == true) enterPip()
     }
 
     override fun onPictureInPictureModeChanged(
@@ -101,6 +144,7 @@ class PlaybackActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        checkpointHandler.removeCallbacks(checkpoint)
         persistPosition()
         if (::playerView.isInitialized) playerView.player = null
         session?.release()

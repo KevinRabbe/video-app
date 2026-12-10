@@ -29,7 +29,7 @@ class MainActivity : ComponentActivity() {
     private val refreshDownloads = object : Runnable {
         override fun run() {
             if (isFinishing || isDestroyed) return
-            renderDownloads()
+            requestDownloadsRefresh()
             handler.postDelayed(this, 1_500L)
         }
     }
@@ -71,7 +71,6 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         if (::list.isInitialized) {
             refresh()
-            renderDownloads()
             handler.post(refreshDownloads)
         }
     }
@@ -122,7 +121,7 @@ class MainActivity : ComponentActivity() {
                             onSuccess = { "Download queued. Android will retry temporary interruptions." },
                             onFailure = { "Could not start download: " + (it.message ?: "Unknown error") }
                         )
-                        renderDownloads()
+                        requestDownloadsRefresh()
                     }
                 }
             }
@@ -132,12 +131,20 @@ class MainActivity : ComponentActivity() {
     private fun queue(): DownloadQueue = downloadQueue ?: DownloadQueue(applicationContext, store)
         .also { downloadQueue = it }
 
-    private fun renderDownloads() {
-        if (!::downloadList.isInitialized) return
-        val snapshots = runCatching { queue().snapshots() }.getOrElse {
-            downloadList.removeAllViews()
-            return
+    /** DownloadManager queries and JSON updates must never block the UI thread. */
+    private fun requestDownloadsRefresh() {
+        if (isFinishing || isDestroyed) return
+        imports.execute {
+            val result = runCatching { queue().snapshots() }
+            runOnUiThread {
+                if (isFinishing || isDestroyed || !::downloadList.isInitialized) return@runOnUiThread
+                result.onSuccess { renderDownloads(it) }
+                    .onFailure { status.text = "Could not check downloads: " + (it.message ?: "Unknown error") }
+            }
         }
+    }
+
+    private fun renderDownloads(snapshots: List<DownloadSnapshot>) {
         downloadList.removeAllViews()
         snapshots.forEach { snapshot ->
             if (snapshot.state == DownloadState.COMPLETE) {
@@ -152,7 +159,7 @@ class MainActivity : ComponentActivity() {
                                 status.text = "Could not finish download: " + (it.message ?: "Unknown error")
                             }
                             refresh()
-                            renderDownloads()
+                            requestDownloadsRefresh()
                         }
                     }
                 }
@@ -167,27 +174,42 @@ class MainActivity : ComponentActivity() {
                 row.addView(Button(this).apply {
                     text = "Retry"
                     setOnClickListener {
-                        runCatching { queue().retry(snapshot.record.downloadId) }
-                            .onSuccess { status.text = "Retry queued." }
-                            .onFailure { status.text = "Retry failed: " + it.message }
-                        renderDownloads()
+                        isEnabled = false
+                        imports.execute {
+                            val result = runCatching { queue().retry(snapshot.record.downloadId) }
+                            runOnUiThread {
+                                result.onSuccess { status.text = "Retry queued." }
+                                    .onFailure { status.text = "Retry failed: " + it.message }
+                                requestDownloadsRefresh()
+                            }
+                        }
                     }
                 })
                 row.addView(Button(this).apply {
                     text = "Remove"
                     setOnClickListener {
-                        runCatching { queue().cancel(snapshot.record.downloadId) }
-                            .onFailure { status.text = "Could not remove download: " + it.message }
-                        renderDownloads()
+                        isEnabled = false
+                        imports.execute {
+                            val result = runCatching { queue().cancel(snapshot.record.downloadId) }
+                            runOnUiThread {
+                                result.onFailure { status.text = "Could not remove download: " + it.message }
+                                requestDownloadsRefresh()
+                            }
+                        }
                     }
                 })
             } else {
                 row.addView(Button(this).apply {
                     text = "Cancel"
                     setOnClickListener {
-                        runCatching { queue().cancel(snapshot.record.downloadId) }
-                            .onFailure { status.text = "Could not cancel download: " + it.message }
-                        renderDownloads()
+                        isEnabled = false
+                        imports.execute {
+                            val result = runCatching { queue().cancel(snapshot.record.downloadId) }
+                            runOnUiThread {
+                                result.onFailure { status.text = "Could not cancel download: " + it.message }
+                                requestDownloadsRefresh()
+                            }
+                        }
                     }
                 })
             }
