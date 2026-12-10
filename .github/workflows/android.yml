@@ -29,8 +29,8 @@ jobs:
           gradle-version: '8.13'
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
-      - name: Unit tests and APK
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
+      - name: Unit tests and debug/release APK compilation
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease --stacktrace
       - uses: actions/upload-artifact@v4
         if: success()
         with:

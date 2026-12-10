@@ -32,3 +32,7 @@ If testing with locally generated APKs in Android Studio, use **Generate Signed 
 - APKs from fresh debug CI runs may carry different certificates, and should not be represented as reliably upgradeable builds.
 
 Official Android documentation: https://developer.android.com/studio/publish/app-signing
+
+## Build verification
+
+The ordinary PR CI now compiles both debug and **unsigned release** variants, testing that the optional Gradle release-signing configuration does not break builds without secrets. CI uploads only the debug APK; an unsigned release build is **not installable** and must never be shown as a personal release. The separate manual workflow verifies APK signing and is only usable after the private secrets are configured.

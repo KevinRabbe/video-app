@@ -8,3 +8,11 @@ local.properties
 *.apk
 *.aab
 
+
+# Never commit private app-signing material
+*.jks
+*.keystore
+*.p12
+*.pfx
+keystore.properties
+*.jks.b64
