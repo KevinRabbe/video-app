@@ -121,3 +121,7 @@ Android emulator CI reinstalls the debug APK after instrumentation and then perf
 ## Website adapter research
 
 See [SOURCE_ADAPTERS.md](SOURCE_ADAPTERS.md) for a current comparison of NewPipeExtractor versus yt-dlp on Android, relevant minimum-SDK/licensing constraints, and acceptance gates. No page-link extractor has been implemented or verified in this branch.
+
+## Startup CI correction, December 11
+
+Emulator run #11 executed all 9 Android instrumentation tests with zero failures, but the workflow subsequently failed during the startup benchmark. The emulator-runner action executes script entries individually through `sh -c`, so an inline multiline `for` loop was split at its first line and produced an "expecting done" syntax error. The benchmark has been moved into `.github/scripts/offline-startup-benchmark.sh`, invoked as a single `bash` command, to support the loop and Python heredoc correctly. Re-run the workflow before reporting repeated launch timings.
