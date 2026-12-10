@@ -192,6 +192,7 @@ class MainActivity : ComponentActivity() {
                             runOnUiThread {
                                 result.onSuccess { status.text = "Retry queued." }
                                     .onFailure { status.text = "Retry failed: " + it.message }
+                                lastDownloadRowsKey = null
                                 requestDownloadsRefresh()
                             }
                         }
@@ -205,6 +206,7 @@ class MainActivity : ComponentActivity() {
                             val result = runCatching { queue().cancel(snapshot.record.downloadId) }
                             runOnUiThread {
                                 result.onFailure { status.text = "Could not remove download: " + it.message }
+                                lastDownloadRowsKey = null
                                 requestDownloadsRefresh()
                             }
                         }
@@ -219,6 +221,7 @@ class MainActivity : ComponentActivity() {
                             val result = runCatching { queue().cancel(snapshot.record.downloadId) }
                             runOnUiThread {
                                 result.onFailure { status.text = "Could not cancel download: " + it.message }
+                                lastDownloadRowsKey = null
                                 requestDownloadsRefresh()
                             }
                         }
