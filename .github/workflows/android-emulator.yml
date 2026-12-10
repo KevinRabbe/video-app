@@ -50,6 +50,10 @@ jobs:
           script: |
             chmod +x gradlew
             ./gradlew :app:connectedDebugAndroidTest --stacktrace
+            echo "=== Offline cold-start diagnostic (no startup network needed) ==="
+            adb shell cmd connectivity airplane-mode enable
+            adb shell am force-stop dev.kevinrabbe.videoapp
+            adb shell am start -W -n dev.kevinrabbe.videoapp/.MainActivity | tee offline-startup.txt
       - name: Upload emulator reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -58,4 +62,5 @@ jobs:
           path: |
             app/build/reports/androidTests/connected/
             app/build/outputs/androidTest-results/connected/
+            offline-startup.txt
           if-no-files-found: ignore
