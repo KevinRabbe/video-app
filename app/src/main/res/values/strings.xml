@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Offline Video</string>
+    <string name="library">Offline library</string>
+    <string name="import_video">Import a video file</string>
+    <string name="empty_library">No videos yet. Import a local video to try offline playback.</string>
+    <string name="pip">Picture in Picture</string>
+    <string name="close">Close</string>
+</resources>
+
