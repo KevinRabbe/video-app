@@ -132,3 +132,8 @@ Emulator run #11 executed all 9 Android instrumentation tests with zero failures
 - Generation tokens drop outdated in-flight read results after subsequent refresh requests; returning from playback, rename, delete, receiver finalization, and local-file import still refresh through the same asynchronous path.
 - Added an Android instrumentation test that stores a fixture MP4 before launching MainActivity and verifies its row appears without manually reopening the screen.
 - The six-sample emulator baseline before this change was 6387 ms first-after-install, and 4039/4999/5115/5159/3788 ms (4999 ms median) for repeated process starts on Android API 35. Do **not** attribute a speedup to this change until a fresh benchmark has run. The emulator timings include Android framework/emulator overhead and are not physical-phone latency promises.
+
+## Offline library mutation responsiveness
+
+- Video rename and delete now execute their JSON index and filesystem work on the existing serialized executor rather than on the main/UI thread. This keeps the player/library screen responsive while storage is busy.
+- After completion, MainActivity reports the result and schedules the same async library refresh. A failed delete leaves the visible row in place, rather than implying it was deleted.

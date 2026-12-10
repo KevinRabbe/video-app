@@ -297,12 +297,20 @@ class MainActivity : ComponentActivity() {
             .setView(input)
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Save") { _, _ ->
-                runCatching { store.rename(video.id, input.text.toString()) }
-                    .onSuccess { renamed ->
-                        status.text = if (renamed) "Video renamed." else "This video no longer exists."
-                        refresh()
+                val newName = input.text.toString()
+                status.text = "Renaming video…"
+                imports.execute {
+                    val result = runCatching { store.rename(video.id, newName) }
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        result.onSuccess { renamed ->
+                            status.text = if (renamed) "Video renamed." else "This video no longer exists."
+                            refresh()
+                        }.onFailure {
+                            status.text = "Rename failed: " + (it.message ?: "Unknown error")
+                        }
                     }
-                    .onFailure { status.text = "Rename failed: " + it.message }
+                }
             }.show()
     }
 
@@ -312,9 +320,19 @@ class MainActivity : ComponentActivity() {
             .setMessage(video.name)
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Delete") { _, _ ->
-                runCatching { store.remove(video.id) }
-                    .onFailure { status.text = "Delete failed: " + it.message }
-                refresh()
+                status.text = "Deleting video…"
+                imports.execute {
+                    val result = runCatching { store.remove(video.id) }
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        result.onSuccess {
+                            status.text = "Video deleted."
+                            refresh()
+                        }.onFailure {
+                            status.text = "Delete failed: " + (it.message ?: "Unknown error")
+                        }
+                    }
+                }
             }.show()
     }
 
