@@ -19,6 +19,7 @@ class MainActivity : ComponentActivity() {
     private val imports = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
     private val finalizing = mutableSetOf<Long>()
+    private var lastDownloadRowsKey: String? = null
     private var downloadQueue: DownloadQueue? = null
     private lateinit var list: LinearLayout
     private lateinit var downloadList: LinearLayout
@@ -145,7 +146,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun renderDownloads(snapshots: List<DownloadSnapshot>) {
-        downloadList.removeAllViews()
+        // Avoid rebuilding every button and resetting the scroll view on every poll.
+        val key = snapshots.joinToString("|") {
+            "${it.record.downloadId}:${it.record.title}:${it.state}:${it.detail}"
+        }
+        val updateRows = lastDownloadRowsKey != key
+        if (updateRows) {
+            lastDownloadRowsKey = key
+            findViewById<TextView>(R.id.downloadListTitle).visibility =
+                if (snapshots.isEmpty()) View.GONE else View.VISIBLE
+            downloadList.removeAllViews()
+        }
         snapshots.forEach { snapshot ->
             if (snapshot.state == DownloadState.COMPLETE) {
                 if (finalizing.add(snapshot.record.downloadId)) {
@@ -164,6 +175,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            if (!updateRows) return@forEach
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             row.addView(TextView(this).apply {
                 text = "${snapshot.record.title} · ${snapshot.detail}"
