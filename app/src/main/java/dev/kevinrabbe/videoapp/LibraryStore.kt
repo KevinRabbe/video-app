@@ -31,7 +31,20 @@ class LibraryStore(private val context: Context) {
     @Synchronized
     fun find(id: String): StoredVideo? = readIndex().firstOrNull { it.id == id }
 
-    fun fileFor(item: StoredVideo): File = File(videoDir, item.fileName)
+    fun fileFor(item: StoredVideo): File {
+        // Preserve access to older downloads previously copied into internal storage.
+        val internal = File(videoDir, item.fileName)
+        if (internal.isFile || !item.id.startsWith("download-")) return internal
+        return downloadFileFor(item.id, item.fileName.substringAfterLast('.', ""))
+            ?: internal
+    }
+
+    /** App-specific external files persist until explicitly deleted or app data is cleared. */
+    fun downloadFileFor(id: String, extension: String): File? {
+        require(id.matches(Regex("download-[0-9]+")))
+        require(extension == "mp4" || extension == "webm")
+        return context.getExternalFilesDir("videos")?.let { File(it, "$id.$extension") }
+    }
 
     @Synchronized
     fun importFile(uri: Uri): StoredVideo {
@@ -65,31 +78,27 @@ class LibraryStore(private val context: Context) {
     @Synchronized
     fun importDownloadedFile(id: String, source: File, displayName: String, extension: String): Boolean {
         require(id.matches(Regex("download-[0-9]+")))
-        if (!LibraryPublicationPolicy.canIndex(source.isFile, source.length(), extension)) {
-            throw IOException("Only complete, non-empty MP4 or WebM files can enter the library")
-        }
         val existing = readIndex().firstOrNull { it.id == id }
         if (existing != null && fileFor(existing).isFile) return true
 
+        val destination = downloadFileFor(id, extension)
+            ?: throw IOException("Persistent download storage is unavailable")
+        val candidate = if (destination.isFile) destination else source
+        if (!LibraryPublicationPolicy.canIndex(candidate.isFile, candidate.length(), extension)) {
+            throw IOException("Only complete, non-empty MP4 or WebM files can enter the library")
+        }
+
+        // Staging and finished files use the same app-specific external volume.
+        // On normal devices this is a fast rename rather than a second full download-size copy.
+        PersistedFileMove.finish(source, destination)
+
         val safeName = displayName.filterNot { it.isISOControl() || it == '/' || it == '\\' }
             .trim().take(200).ifBlank { "Downloaded video" }
-        val destination = File(videoDir, "$id.$extension")
-        val pending = File(videoDir, "$id.part")
-        try {
-            source.inputStream().use { input -> pending.outputStream().use { output -> input.copyTo(output) } }
-            if (pending.length() == 0L) throw IOException("The downloaded video is empty")
-            if (!pending.renameTo(destination)) throw IOException("Could not finalize the downloaded video")
-            val result = StoredVideo(id, safeName, destination.name, destination.length(), 0L, 0L)
-            try {
-                writeIndex(readIndex().filterNot { it.id == id } + result)
-            } catch (error: Exception) {
-                destination.delete()
-                throw error
-            }
-            return true
-        } finally {
-            pending.delete()
-        }
+        val record = StoredVideo(id, safeName, destination.name, destination.length(), 0L, 0L)
+        // If a process dies after rename but before indexing, the finished file remains
+        // available for re-indexing when the DownloadManager completion is rediscovered.
+        writeIndex(readIndex().filterNot { it.id == id } + record)
+        return true
     }
 
     @Synchronized

@@ -72,3 +72,11 @@ The GitHub Actions workflow builds without a checked-in Gradle wrapper binary; a
 - A completed download is checked against MP4/WebM file signatures before entering the library. HTML and incorrectly labeled downloads are rejected, including when a server sends a misleading extension.
 - Tests cover shared-link extraction, domain detection, and actual media signatures.
 - Note: the signature check is a minimum format check, not a complete decoder/DRM compatibility guarantee.
+
+## Fast completion and recovery
+
+- Successful downloads are now finalized by renaming the staged file into persistent **app-specific external files** on the same storage volume. This avoids copying hundreds of megabytes to the internal app directory when the user next opens the app.
+- A crash after the rename but before index publication is recoverable: the completed file is re-detected and indexed on the next launch.
+- Existing internal-library downloads remain readable via a backwards-compatible lookup.
+- App-specific external files persist until delete, clear-data, or uninstall; they are not Android's temporary cache.
+- Validate a large (>1 GB) download on a physical Android device after force-stopping the app during transfer and during completion; this is still unverified.

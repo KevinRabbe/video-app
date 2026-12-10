@@ -45,10 +45,7 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
 
     @Synchronized
     fun enqueue(url: String, title: String = DownloadFilePolicy.title(url)): Long {
-        val available = minOf(
-            StatFs(stagingDir.absolutePath).availableBytes,
-            StatFs(appContext.filesDir.absolutePath).availableBytes
-        )
+        val available = StatFs(stagingDir.absolutePath).availableBytes
         if (available < MINIMUM_FREE_BYTES) throw IOException("Free at least 16 MB of space before downloading")
         val token = UUID.randomUUID().toString()
         val stagingName = "$token.part"
@@ -110,7 +107,13 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
                 cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) != DownloadManager.STATUS_SUCCESSFUL
             ) return false
             val mime = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_MEDIA_TYPE))
-            val source = File(stagingDir, record.stagingName)
+            val id = "download-$downloadId"
+            val staging = File(stagingDir, record.stagingName)
+            // Recovery after a crash between atomic relocation and writing the library index.
+            val source = if (staging.isFile) staging else {
+                listOf("mp4", "webm").mapNotNull { library.downloadFileFor(id, it) }
+                    .firstOrNull { it.isFile } ?: staging
+            }
             if (!source.isFile || source.length() == 0L) {
                 fail(record, "The downloaded file is empty or unavailable.")
                 return false
@@ -130,7 +133,7 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
             }
             val extension = actualExtension
             try {
-                library.importDownloadedFile("download-$downloadId", source, record.title, extension)
+                library.importDownloadedFile(id, source, record.title, extension)
             } catch (error: Exception) {
                 saveFailure(record, "Could not save this video: ${error.message ?: "storage error"}")
                 return false
