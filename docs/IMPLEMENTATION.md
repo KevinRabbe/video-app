@@ -105,3 +105,7 @@ The Gradle 8.13 wrapper is checked in and used by GitHub Actions. Run `./gradlew
 - The network preference is saved per download record and carried through manual retries. Legacy queue records without the field retain their original metered-allowed behavior, avoiding silent changes to existing transfers.
 - Emulator localhost download tests explicitly permit metered networking because the emulator's network metering classification may differ from Wi-Fi on a physical phone.
 - Run a real phone test toggling Wi-Fi off during a download, verifying no mobile-data transfer occurs when Wi-Fi-only is enabled.
+
+## Repeatable offline startup profiling
+
+Android emulator CI reinstalls the debug APK after instrumentation and then performs six `am start -W` launches under airplane mode, force-stopping the app before each launch. It captures the fresh-install first launch separately from five repeated cold-process launches, reporting the repeated median and maximum. The artifacts contain raw Android startup output and derived summaries. This measures Android's activity launch timing, **not** end-to-end video decoding or behavior on a physical device. No fixed latency threshold is imposed before an emulator baseline exists.
