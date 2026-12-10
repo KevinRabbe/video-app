@@ -117,3 +117,7 @@ Android emulator CI reinstalls the debug APK after instrumentation and then perf
 - While MainActivity is visible, the app checks download progress every 1.5 seconds only when a queued, running, paused or finishing transfer is present. With no active transfers it checks every 15 seconds, reducing repeated disk and DownloadManager queries.
 - Polling stops when the activity is paused and restarts immediately on resume. Failed downloads remain visible and manual Retry immediately refreshes the UI.
 - The system DownloadManager and completion receiver continue to work independently of whether MainActivity is foregrounded. This optimization does not throttle actual network transfers.
+
+## Website adapter research
+
+See [SOURCE_ADAPTERS.md](SOURCE_ADAPTERS.md) for a current comparison of NewPipeExtractor versus yt-dlp on Android, relevant minimum-SDK/licensing constraints, and acceptance gates. No page-link extractor has been implemented or verified in this branch.
