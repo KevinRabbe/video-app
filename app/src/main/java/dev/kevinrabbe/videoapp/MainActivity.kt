@@ -21,6 +21,7 @@ class MainActivity : ComponentActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private val finalizing = mutableSetOf<Long>()
     private var lastDownloadRowsKey: String? = null
+    private var lastRenderedVideoIds: Set<String> = emptySet()
     private var downloadQueue: DownloadQueue? = null
     private lateinit var list: LinearLayout
     private lateinit var downloadList: LinearLayout
@@ -137,11 +138,20 @@ class MainActivity : ComponentActivity() {
     private fun requestDownloadsRefresh() {
         if (isFinishing || isDestroyed) return
         imports.execute {
-            val result = runCatching { queue().snapshots() }
+            val result = runCatching {
+                val snapshots = queue().snapshots()
+                // Receiver may finalize a download while the screen is open.
+                // Compare library IDs without rebuilding the list on every poll.
+                snapshots to store.all().map { it.id }.toSet()
+            }
             runOnUiThread {
                 if (isFinishing || isDestroyed || !::downloadList.isInitialized) return@runOnUiThread
-                result.onSuccess { renderDownloads(it) }
-                    .onFailure { status.text = "Could not check downloads: " + (it.message ?: "Unknown error") }
+                result.onSuccess { (snapshots, libraryIds) ->
+                    if (libraryIds != lastRenderedVideoIds) refresh()
+                    renderDownloads(snapshots)
+                }.onFailure {
+                    status.text = "Could not check downloads: " + (it.message ?: "Unknown error")
+                }
             }
         }
     }
@@ -269,6 +279,7 @@ class MainActivity : ComponentActivity() {
         list.removeAllViews()
         val videos = runCatching { store.all() }
             .getOrElse { status.text = "Could not read the library: " + it.message; return }
+        lastRenderedVideoIds = videos.map { it.id }.toSet()
         if (videos.isEmpty()) {
             list.addView(TextView(this).apply {
                 text = getString(R.string.empty_library)
