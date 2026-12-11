@@ -38,6 +38,12 @@ jobs:
           fi
           mkdir -p app/src/androidTest/assets
           ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=black:s=160x90:r=1 -t 25 -an -c:v libx264 -preset ultrafast -pix_fmt yuv420p -movflags +faststart -y app/src/androidTest/assets/smoke.mp4
+          cat > app/src/androidTest/assets/embedded.srt <<'EOF'
+          1
+          00:00:01,000 --> 00:00:12,000
+          Embedded subtitle fixture
+          EOF
+          ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=black:s=160x90:r=1 -f lavfi -i sine=frequency=440:sample_rate=44100 -f lavfi -i sine=frequency=880:sample_rate=44100 -i app/src/androidTest/assets/embedded.srt -map 0:v:0 -map 1:a:0 -map 2:a:0 -map 3:s:0 -t 25 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac -b:a 64k -metadata:s:a:0 language=eng -metadata:s:a:0 title='Primary fixture audio' -metadata:s:a:1 language=deu -metadata:s:a:1 title='Secondary fixture audio' -c:s mov_text -metadata:s:s:0 language=eng -metadata:s:s:0 title='Embedded fixture subtitles' -disposition:s:s:0 0 -movflags +faststart -y app/src/androidTest/assets/playback-interactions.mp4
       - name: Run real Android instrumented tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
