@@ -136,12 +136,19 @@ class DownloadPipelineInstrumentedTest {
                 })
                 assertFalse("Fake MP4 must not be published", manager.publishCompleted(systemId))
                 assertEquals(null, store.find(videoId))
+                val nextStarted = eventually(10_000) {
+                    manager.snapshots().firstOrNull { it.record.downloadId == nextKey }
+                        ?.record?.systemDownloadId != null
+                }
+                val queueAfterRejection = manager.snapshots()
                 assertTrue(
-                    "Rejecting an invalid video should free a queue slot",
-                    eventually(10_000) {
-                        manager.snapshots().firstOrNull { it.record.downloadId == nextKey }
-                            ?.record?.systemDownloadId != null
-                    }
+                    "Rejecting an invalid video should free a queue slot; next=" +
+                        queueAfterRejection.firstOrNull { it.record.downloadId == nextKey }?.record +
+                        ", queue=" + queueAfterRejection.joinToString { snapshot ->
+                            "${snapshot.record.downloadId}:${snapshot.state}:" +
+                                "system=${snapshot.record.systemDownloadId}:${snapshot.detail}"
+                        },
+                    nextStarted
                 )
                 val retryId = manager.retry(queueKey)
                 try {

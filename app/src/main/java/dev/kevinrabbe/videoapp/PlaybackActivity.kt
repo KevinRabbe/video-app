@@ -107,7 +107,11 @@ class PlaybackActivity : ComponentActivity() {
         findViewById<Button>(R.id.closePlayer).setOnClickListener { finish() }
         findViewById<Button>(R.id.enterPip).setOnClickListener { enterPip() }
         findViewById<Button>(R.id.playbackMore).setOnClickListener { showPlaybackOptions() }
-        playerView.setOnTouchListener { _, event -> seekGestures.onTouchEvent(event) }
+        // PlayerView delegates video rendering to a child SurfaceView/TextureView. Attach there so
+        // double taps on the actual picture reach the gesture detector instead of bypassing the parent.
+        (playerView.videoSurfaceView ?: playerView).setOnTouchListener { _, event ->
+            seekGestures.onTouchEvent(event)
+        }
         manualLandscape = savedInstanceState?.getBoolean("manual_landscape") ?: false
         if (manualLandscape) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         findViewById<Button>(R.id.rotateVideo).apply {
