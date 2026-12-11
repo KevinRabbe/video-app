@@ -191,7 +191,9 @@ class PlaybackInteractionInstrumentedTest {
                 }
                 clickDialogItem("Double-tap seek interval")
                 clickDialogItem("15 seconds")
-                assertEquals(15, preferences.getInt("seek_interval_seconds", 10))
+                assertTrue("The seek interval choice should persist", eventually(3_000) {
+                    preferences.getInt("seek_interval_seconds", 10) == 15
+                })
 
                 val bounds = AtomicReference<IntArray>()
                 scenario.onActivity { activity ->
@@ -410,6 +412,7 @@ class PlaybackInteractionInstrumentedTest {
             throw AssertionError("Expected dialog row containing '$text' was not shown. UI: " + hierarchy.readText())
         }
         item.click()
+        device.waitForIdle()
     }
 
     private fun clickSingleTrackRow() {
