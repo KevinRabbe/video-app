@@ -35,7 +35,7 @@ data class VideoSite(val name: String, val status: String)
 object VideoSiteCatalog {
     val sites = listOf(
         VideoSite("PeerTube", "Page resolver implemented; live-instance verification is pending."),
-        VideoSite("Internet Archive", "Page resolver implemented; live-download verification is pending. Check item rights."),
+        VideoSite("Internet Archive", "End-to-end verified with a permitted CC BY 3.0 item; check item rights."),
         VideoSite("Direct MP4/WebM links", "Supported."),
         VideoSite("Wikimedia Commons", "Not integrated yet; use a direct video-file link for now."),
         VideoSite("media.ccc.de", "Under evaluation."),

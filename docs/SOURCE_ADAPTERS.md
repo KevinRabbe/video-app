@@ -22,7 +22,7 @@ Keep the native Kotlin/Media3 offline library stable even if an external streami
 - It offers listed `.mp4` and `.webm` files, showing resolution when it is present in the file name/format, along with known file size and the item's licence/rights field where supplied.
 - Check the individual item's rights statement and access terms before saving.
 
-The normal emulator suite covers the API parsers. The opt-in `website-offline-smoke.yml` workflow uses a real, CC BY 3.0 Internet Archive item to verify the shared-page UI, quality selection, Android DownloadManager, audio/video tracks, offline playback, resume and PiP. Run it before describing Internet Archive support as end-to-end verified. The site catalog in the app lists no more than ten entries and marks unimplemented sources clearly.
+The normal emulator suite covers the API parsers. The opt-in `website-offline-smoke.yml` workflow used a real, CC BY 3.0 Internet Archive item to verify Android Share, extracted title and qualities, quality selection, Android DownloadManager, audio/video tracks, no validated Internet connection, offline playback, resume and PiP. [Run #12 passed](https://github.com/KevinRabbe/video-app/actions/runs/48701786114), so Internet Archive page links are end-to-end verified for that permitted item. Check each item's rights before saving; the workflow is not a blanket authorization for every Archive file. The app's source view lists ten entries and marks unimplemented or unverified sources clearly.
 
 ## Requested sources reviewed
 
@@ -85,9 +85,9 @@ Current supported flow:
 
 ## Next validation gates
 
-1. Use permitted public items on a PeerTube instance and Internet Archive to verify API responses and direct files.
-2. Save an explicitly selected combined stream offline; disable the network; reopen it in Media3 and PiP with resume.
-3. Verify an unsupported instance, an item without a combined file, network errors, retry, and host updates do not affect direct downloads or saved media.
+1. Verify a live PeerTube instance end-to-end with a permitted combined audio/video file.
+2. Verify an Internet Archive item without a combined file, transient metadata failures, retry, and host updates do not affect direct downloads or saved media.
+3. Confirm the verified Archive flow on a physical phone when one is available.
 4. Review the item's licence and source terms before each download. Never bypass DRM, login, or other access controls.
 
 ## Not implemented
