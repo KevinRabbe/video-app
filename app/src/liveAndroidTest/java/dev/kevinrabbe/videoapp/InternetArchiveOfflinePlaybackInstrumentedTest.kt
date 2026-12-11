@@ -2,6 +2,8 @@ package dev.kevinrabbe.videoapp
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.ParcelFileDescriptor
@@ -21,7 +23,6 @@ import androidx.test.uiautomator.UiScrollable
 import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -57,6 +58,7 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
         val initialIds = store.all().map { it.id }.toSet()
         var downloadId: Long? = null
         var videoId: String? = null
+        val connectivityManager = app.getSystemService(ConnectivityManager::class.java)
         val wifiWasEnabled = runShell("settings get global wifi_on").trim() == "1"
         val mobileDataWasEnabled = runShell("settings get global mobile_data").trim() == "1"
         val airplaneModeWasEnabled = Settings.Global.getInt(
@@ -140,8 +142,12 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
             assertEquals(1, Settings.Global.getInt(app.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0))
             assertEquals("The emulator Wi-Fi radio should be disabled", "0",
                 runShell("settings get global wifi_on").trim())
-            assertFalse("Source metadata must be unavailable with networking disabled",
-                MediaPageResolver().resolve(pageUrl) is MediaPageResolution.Found)
+            assertTrue("The emulator should have no validated internet network", eventually(15_000) {
+                val activeNetwork = connectivityManager.activeNetwork ?: return@eventually true
+                val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork)
+                    ?: return@eventually true
+                !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            })
 
             val playbackIntent = Intent(app, PlaybackActivity::class.java)
                 .putExtra(PlaybackActivity.EXTRA_VIDEO_ID, saved.id)
