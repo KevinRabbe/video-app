@@ -2,10 +2,13 @@ package dev.kevinrabbe.videoapp
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
+import android.net.wifi.WifiManager
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -56,7 +59,13 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
         val initialIds = store.all().map { it.id }.toSet()
         var downloadId: Long? = null
         var videoId: String? = null
-        var airplaneModeSet = false
+        val connectivityManager = app.getSystemService(ConnectivityManager::class.java)
+        val wifiManager = app.applicationContext.getSystemService(WifiManager::class.java)
+        val wifiWasEnabled = wifiManager.isWifiEnabled
+        val airplaneModeWasEnabled = Settings.Global.getInt(
+            app.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0
+        ) == 1
+        var networkSettingsChanged = false
         try {
             val shared = Intent(app, MainActivity::class.java).apply {
                 action = Intent.ACTION_SEND
@@ -109,8 +118,15 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
             assertNotNull("The item should come from the persistent DownloadManager queue", downloadId)
 
             runShell("cmd connectivity airplane-mode enable")
-            airplaneModeSet = true
+            networkSettingsChanged = true
+            if (wifiWasEnabled) runShell("svc wifi disable")
             assertEquals(1, Settings.Global.getInt(app.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0))
+            assertTrue("The emulator should have no validated internet network", eventually(15_000) {
+                val activeNetwork = connectivityManager.activeNetwork ?: return@eventually true
+                val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork)
+                    ?: return@eventually true
+                !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            })
             assertFalse("Source metadata must be unavailable with networking disabled",
                 MediaPageResolver().resolve(pageUrl) is MediaPageResolution.Found)
 
@@ -149,7 +165,10 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
                 })
             }
         } finally {
-            if (airplaneModeSet) runCatching { runShell("cmd connectivity airplane-mode disable") }
+            if (networkSettingsChanged) {
+                if (!airplaneModeWasEnabled) runCatching { runShell("cmd connectivity airplane-mode disable") }
+                if (wifiWasEnabled) runCatching { runShell("svc wifi enable") }
+            }
             downloadId?.let { runCatching { queue.cancel(it) } }
             videoId?.let { runCatching { store.remove(it) } }
         }
