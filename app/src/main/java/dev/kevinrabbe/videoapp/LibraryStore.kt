@@ -23,7 +23,9 @@ data class StoredVideo(
     val seasonNumber: Int? = null,
     val episodeNumber: Int? = null,
     val watched: Boolean? = null,
-    val addedAtMs: Long = System.currentTimeMillis()
+    val addedAtMs: Long = System.currentTimeMillis(),
+    val watchedAtMs: Long = 0L,
+    val protectedFromCleanup: Boolean = false
 )
 
 data class SeriesGroup(val id: String, val name: String)
@@ -117,8 +119,39 @@ class LibraryStore(private val context: Context) {
     fun setWatched(videoId: String, watched: Boolean?): Boolean = synchronized(indexLock) {
         val videos = readIndex()
         if (videos.none { it.id == videoId }) return@synchronized false
-        writeIndex(videos.map { if (it.id == videoId) it.copy(watched = watched) else it })
+        val now = System.currentTimeMillis()
+        writeIndex(videos.map {
+            if (it.id == videoId) it.copy(
+                watched = watched,
+                watchedAtMs = if (watched == true) now else 0L
+            ) else it
+        })
         true
+    }
+
+    fun setCleanupProtection(videoId: String, protected: Boolean): Boolean = synchronized(indexLock) {
+        val videos = readIndex()
+        if (videos.none { it.id == videoId }) return@synchronized false
+        writeIndex(videos.map { if (it.id == videoId) it.copy(protectedFromCleanup = protected) else it })
+        true
+    }
+
+    /** Removes only watched, unprotected videos whose watched timestamp exceeds the selected retention. */
+    fun removeWatchedOlderThan(days: Int, nowMs: Long = System.currentTimeMillis()): Int {
+        require(days in 1..365)
+        return synchronized(indexLock) {
+            val cutoff = nowMs - days.toLong() * 24L * 60L * 60L * 1000L
+            val records = readIndex()
+            val expired = records.filter {
+                it.watched == true && !it.protectedFromCleanup && it.watchedAtMs in 1 until cutoff
+            }
+            val removed = expired.filter { item ->
+                val file = fileFor(item)
+                !file.exists() || file.delete()
+            }.map { it.id }.toSet()
+            if (removed.isNotEmpty()) writeIndex(records.filterNot { it.id in removed })
+            removed.size
+        }
     }
 
     fun externalSubtitleFile(videoId: String): File? {
@@ -219,7 +252,16 @@ class LibraryStore(private val context: Context) {
     }
 
     @Synchronized
-    fun importDownloadedFile(id: String, source: File, displayName: String, extension: String, sourceUrl: String? = null): Boolean {
+    fun importDownloadedFile(
+        id: String,
+        source: File,
+        displayName: String,
+        extension: String,
+        sourceUrl: String? = null,
+        seriesId: String? = null,
+        seasonNumber: Int? = null,
+        episodeNumber: Int? = null
+    ): Boolean {
         synchronized(indexLock) {
         require(id.matches(Regex("download-[0-9]+")))
         val existing = readIndex().firstOrNull { it.id == id }
@@ -238,7 +280,13 @@ class LibraryStore(private val context: Context) {
 
         val safeName = displayName.filterNot { it.isISOControl() || it == '/' || it == '\\' }
             .trim().take(200).ifBlank { "Downloaded video" }
-        val record = StoredVideo(id, safeName, destination.name, destination.length(), 0L, 0L, sourceUrl?.let(DownloadUrlIdentity::key))
+        val record = StoredVideo(
+            id, safeName, destination.name, destination.length(), 0L, 0L,
+            sourceUrl?.let(DownloadUrlIdentity::key),
+            seriesId = seriesId,
+            seasonNumber = seasonNumber,
+            episodeNumber = episodeNumber
+        )
         // If a process dies after rename but before indexing, the finished file remains
         // available for re-indexing when the DownloadManager completion is rediscovered.
         writeIndex(readIndex().filterNot { it.id == id } + record)
@@ -303,7 +351,9 @@ class LibraryStore(private val context: Context) {
                 seasonNumber = item.optInt("seasonNumber").takeIf { item.has("seasonNumber") && !item.isNull("seasonNumber") },
                 episodeNumber = item.optInt("episodeNumber").takeIf { item.has("episodeNumber") && !item.isNull("episodeNumber") },
                 watched = item.opt("watched") as? Boolean,
-                addedAtMs = item.optLong("addedAtMs", 0L)
+                addedAtMs = item.optLong("addedAtMs", 0L),
+                watchedAtMs = item.optLong("watchedAtMs", 0L),
+                protectedFromCleanup = item.optBoolean("protectedFromCleanup", false)
             )
         }
     }
@@ -324,6 +374,8 @@ class LibraryStore(private val context: Context) {
                 put("episodeNumber", item.episodeNumber)
                 put("watched", item.watched)
                 put("addedAtMs", item.addedAtMs)
+                put("watchedAtMs", item.watchedAtMs)
+                put("protectedFromCleanup", item.protectedFromCleanup)
             })
         }
         val contents = JSONObject().put("videos", videos).toString().toByteArray(Charsets.UTF_8)
