@@ -9,6 +9,7 @@ import android.provider.Settings
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.TextView
 import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -73,9 +74,28 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
                     activity.findViewById<CheckBox>(R.id.wifiOnlyDownloads).isChecked = false
                     activity.findViewById<Button>(R.id.saveUrl).performClick()
                 }
-                assertTrue("Page title and quality picker should appear", device.wait(
-                    Until.hasObject(By.textContains("Choose a quality to download")), 30_000
-                ))
+                val pickerPrompt = By.textContains("Choose a quality to download")
+                var pickerShown = false
+                for (attempt in 0..2) {
+                    if (device.wait(Until.hasObject(pickerPrompt), 30_000)) {
+                        pickerShown = true
+                        break
+                    }
+                    val statusRef = AtomicReference<String>()
+                    scenario.onActivity { activity ->
+                        statusRef.set(activity.findViewById<TextView>(R.id.status).text.toString())
+                    }
+                    val statusText = statusRef.get()
+                    if (!statusText.startsWith("Could not check this page:") || attempt == 2) {
+                        throw AssertionError("Page title and quality picker did not appear. Status: $statusText")
+                    }
+                    scenario.onActivity { activity ->
+                        val saveButton = activity.findViewById<Button>(R.id.saveUrl)
+                        assertTrue("Save should be enabled after metadata lookup fails", saveButton.isEnabled)
+                        saveButton.performClick()
+                    }
+                }
+                assertTrue("Page title and quality picker should appear after metadata retry", pickerShown)
                 val listSelector = UiSelector().resourceId(app.resources.getResourceName(R.id.videoVariants))
                 val list = device.findObject(listSelector)
                 assertTrue("The quality choice list should be present", list.waitForExists(10_000))
