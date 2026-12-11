@@ -58,6 +58,7 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
         var downloadId: Long? = null
         var videoId: String? = null
         val wifiWasEnabled = runShell("settings get global wifi_on").trim() == "1"
+        val mobileDataWasEnabled = runShell("settings get global mobile_data").trim() == "1"
         val airplaneModeWasEnabled = Settings.Global.getInt(
             app.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0
         ) == 1
@@ -135,6 +136,7 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
             runShell("cmd connectivity airplane-mode enable")
             networkSettingsChanged = true
             runShell("svc wifi disable")
+            runShell("svc data disable")
             assertEquals(1, Settings.Global.getInt(app.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0))
             assertEquals("The emulator Wi-Fi radio should be disabled", "0",
                 runShell("settings get global wifi_on").trim())
@@ -179,6 +181,7 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
             if (networkSettingsChanged) {
                 if (!airplaneModeWasEnabled) runCatching { runShell("cmd connectivity airplane-mode disable") }
                 if (wifiWasEnabled) runCatching { runShell("svc wifi enable") }
+                if (mobileDataWasEnabled) runCatching { runShell("svc data enable") }
             }
             downloadId?.let { runCatching { queue.cancel(it) } }
             videoId?.let { runCatching { store.remove(it) } }
