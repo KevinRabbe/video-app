@@ -52,7 +52,7 @@ class DownloadPipelineInstrumentedTest {
     @Test
     fun actualMp4DownloadIsIndexedAndStaysOffline() {
         val payload = instrumentation.context.assets.open("smoke.mp4").use { it.readBytes() }
-        LocalVideoServer(payload, "video/mp4").use { server ->
+        GatedVideoServer(payload).use { server ->
             val store = LibraryStore(app)
             val group = store.createSeries("Batch transfer fixture")
             val manager = DownloadQueue(app, store)
@@ -81,6 +81,8 @@ class DownloadPipelineInstrumentedTest {
                 }
                 val recoveredManager = DownloadQueue(app, store)
                 assertTrue("Queue metadata should survive a new manager instance", recoveredManager.snapshots().any { it.record.downloadId == queueKey })
+                // Keep the transfer pending until recovery has been checked; the fixture is intentionally tiny.
+                server.releaseResponse()
                 assertTrue("Completed MP4 should be published without opening the app", eventually(45_000) {
                     val snapshot = manager.snapshots().firstOrNull { it.record.downloadId == queueKey }
                     if (snapshot?.state == DownloadState.FAILED) {
@@ -296,6 +298,8 @@ class DownloadPipelineInstrumentedTest {
         fun url(path: String) = "http://127.0.0.1:${socket.localPort}/$path"
 
         fun awaitFirstRequest(timeout: Long, unit: TimeUnit): Boolean = accepted.await(timeout, unit)
+
+        fun releaseResponse() = release.countDown()
 
         override fun close() {
             release.countDown()
