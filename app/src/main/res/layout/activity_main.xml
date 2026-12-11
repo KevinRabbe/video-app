@@ -35,6 +35,20 @@
         android:text="@string/wifi_only_downloads" />
 
     <Button
+        android:id="@+id/queueSettings"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Download queue: 2 at a time" />
+
+    <TextView
+        android:id="@+id/storageSummary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp"
+        android:text="Storage" />
+
+    <Button
         android:id="@+id/saveUrl"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

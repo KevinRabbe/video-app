@@ -1,6 +1,7 @@
 package dev.kevinrabbe.videoapp
 
 import android.content.Intent
+import android.provider.DocumentsContract
 import android.app.AlertDialog
 import android.os.Bundle
 import android.os.Handler
@@ -49,6 +50,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var wifiOnlyCheckbox: CheckBox
     private lateinit var urlInput: EditText
     private lateinit var videoSourcesButton: Button
+    private lateinit var queueSettingsButton: Button
+    private lateinit var storageSummary: TextView
+    private var videoBeingExported: StoredVideo? = null
     private val downloadPrefs by lazy { getSharedPreferences("download_settings", MODE_PRIVATE) }
     private val pageResolver by lazy { MediaPageResolver() }
     private val refreshDownloads = object : Runnable {
@@ -83,6 +87,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val exportVideo = registerForActivityResult(ActivityResultContracts.CreateDocument("video/*")) { uri ->
+        val video = videoBeingExported
+        videoBeingExported = null
+        if (uri == null || video == null) return@registerForActivityResult
+        status.text = "Exporting ${video.name}…"
+        imports.execute {
+            val result = runCatching {
+                val source = store.fileFor(video)
+                contentResolver.openOutputStream(uri, "wt")?.use { output -> VideoExporter.copy(source, output) }
+                    ?: error("The selected location could not be opened.")
+            }
+            if (result.isFailure) runCatching { DocumentsContract.deleteDocument(contentResolver, uri) }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) status.text = result.fold(
+                    { "Exported ${video.name} (${readableSize(it)}). The offline copy remains saved." },
+                    { "Export failed: ${it.message ?: "Could not write the file."}" }
+                )
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -102,12 +127,30 @@ class MainActivity : ComponentActivity() {
         }
         urlInput = findViewById(R.id.videoUrl)
         videoSourcesButton = findViewById(R.id.videoSources)
+        queueSettingsButton = findViewById(R.id.queueSettings)
+        storageSummary = findViewById(R.id.storageSummary)
+        queueSettingsButton.setOnClickListener { chooseConcurrency() }
         importButton.setOnClickListener { selectVideo.launch(arrayOf("video/*")) }
         saveUrlButton.setOnClickListener { startDownload() }
         videoSourcesButton.setOnClickListener { showVideoSources() }
         handleIncomingShare(intent)
         // onResume will render once after creation (and again when returning from playback).
         // Avoid double-reading and double-building the library during cold startup.
+    }
+
+    private fun chooseConcurrency() {
+        val current = queue().concurrency()
+        AlertDialog.Builder(this)
+            .setTitle("Simultaneous downloads")
+            .setSingleChoiceItems(arrayOf("1 download", "2 downloads (default)", "3 downloads"), current - 1, null)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { dialog, _ ->
+                val selected = (dialog as AlertDialog).listView.checkedItemPosition + 1
+                if (selected in 1..3) imports.execute {
+                    runCatching { queue().setConcurrency(selected) }
+                    runOnUiThread { queueSettingsButton.text = "Download queue: $selected at a time"; requestDownloadsRefresh() }
+                }
+            }.show()
     }
 
     override fun onResume() {
@@ -250,14 +293,16 @@ class MainActivity : ComponentActivity() {
                 val snapshots = queue().snapshots()
                 // Receiver may finalize a download while the screen is open.
                 // Compare library IDs without rebuilding the list on every poll.
-                snapshots to store.all().map { it.id }.toSet()
+                Triple(snapshots, store.all().map { it.id }.toSet(), queue().storageUsage())
             }
             runOnUiThread {
                 if (!downloadsVisible || isFinishing || isDestroyed ||
                     !::downloadList.isInitialized) return@runOnUiThread
-                result.onSuccess { (snapshots, libraryIds) ->
+                result.onSuccess { (snapshots, libraryIds, usage) ->
                     if (libraryIds != lastRenderedVideoIds) refresh()
                     renderDownloads(snapshots)
+                    queueSettingsButton.text = "Download queue: ${queue().concurrency()} at a time"
+                    storageSummary.text = "Saved ${readableSize(usage.savedBytes)} · Incomplete ${readableSize(usage.incompleteBytes)} · Free ${readableSize(usage.availableBytes)}"
                     scheduleDownloadsRefresh(DownloadPollPolicy.interval(snapshots.map { it.state }))
                 }.onFailure {
                     status.text = "Could not check downloads: " + (it.message ?: "Unknown error")
@@ -270,7 +315,7 @@ class MainActivity : ComponentActivity() {
     private fun renderDownloads(snapshots: List<DownloadSnapshot>) {
         // Avoid rebuilding every button and resetting the scroll view on every poll.
         val key = snapshots.joinToString("|") {
-            "${it.record.downloadId}:${it.record.title}:${it.state}:${it.detail}"
+            "${it.record.downloadId}:${it.record.title}:${it.state}:${it.detail}:${it.record.systemDownloadId}"
         }
         val updateRows = lastDownloadRowsKey != key
         if (updateRows) {
@@ -281,9 +326,10 @@ class MainActivity : ComponentActivity() {
         }
         snapshots.forEach { snapshot ->
             if (snapshot.state == DownloadState.COMPLETE) {
-                if (finalizing.add(snapshot.record.downloadId)) {
+                val systemId = snapshot.record.systemDownloadId
+                if (systemId != null && finalizing.add(snapshot.record.downloadId)) {
                     imports.execute {
-                        val result = runCatching { queue().publishCompleted(snapshot.record.downloadId) }
+                        val result = runCatching { queue().publishCompleted(systemId) }
                         runOnUiThread {
                             finalizing.remove(snapshot.record.downloadId)
                             result.onSuccess { published ->
@@ -335,6 +381,16 @@ class MainActivity : ComponentActivity() {
                     }
                 })
             } else {
+                if (snapshot.state == DownloadState.QUEUED && snapshot.record.systemDownloadId == null) {
+                    row.addView(Button(this).apply {
+                        text = "↑"; contentDescription = "Move up"
+                        setOnClickListener { imports.execute { queue().move(snapshot.record.downloadId, -1); runOnUiThread { lastDownloadRowsKey = null; requestDownloadsRefresh() } } }
+                    })
+                    row.addView(Button(this).apply {
+                        text = "↓"; contentDescription = "Move down"
+                        setOnClickListener { imports.execute { queue().move(snapshot.record.downloadId, 1); runOnUiThread { lastDownloadRowsKey = null; requestDownloadsRefresh() } } }
+                    })
+                }
                 row.addView(Button(this).apply {
                     text = "Cancel"
                     setOnClickListener {
@@ -471,6 +527,12 @@ class MainActivity : ComponentActivity() {
                         }
                         menu.add("Delete").setOnMenuItemClickListener {
                             confirmDelete(video)
+                            true
+                        }
+                        menu.add("Export video…").setOnMenuItemClickListener {
+                            val extension = video.fileName.substringAfterLast('.', "mp4")
+                            videoBeingExported = video
+                            exportVideo.launch(video.name.substringBeforeLast('.', video.name) + "." + extension)
                             true
                         }
                         show()

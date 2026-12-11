@@ -18,7 +18,10 @@ data class DownloadRecord(
     val stagingName: String,
     val failure: String? = null,
     // Existing pre-setting records migrate to false because they were originally unrestricted.
-    val wifiOnly: Boolean = true
+    val wifiOnly: Boolean = true,
+    // Queue identity stays stable while a waiting item is promoted to Android DownloadManager.
+    val systemDownloadId: Long? = downloadId,
+    val order: Long = 0L
 )
 
 data class DownloadSnapshot(
@@ -30,6 +33,18 @@ data class DownloadSnapshot(
     val detail: String
 )
 
+/** Small scheduling policy kept independent of Android DownloadManager for deterministic regression coverage. */
+object DownloadQueuePolicy {
+    fun waitingKeys(records: List<DownloadRecord>, activeCount: Int, limit: Int): List<Long> {
+        require(limit in 1..3)
+        val slots = (limit - activeCount.coerceAtLeast(0)).coerceAtLeast(0)
+        return records.asSequence().filter { it.systemDownloadId == null && it.failure == null }
+            .sortedBy { it.order }.take(slots).map { it.downloadId }.toList()
+    }
+
+    fun hasEnoughFreeSpace(availableBytes: Long): Boolean = availableBytes >= 16L * 1024L * 1024L
+}
+
 /** Uses Android's persistent DownloadManager queue; partial files never enter the library. */
 class DownloadQueue(context: Context, private val library: LibraryStore) {
     private val appContext = context.applicationContext
@@ -38,6 +53,7 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
     private val stagingDir = appContext.getExternalFilesDir("download-staging")
         ?: throw IOException("Private download storage is unavailable on this device")
     private val recordsFile = AtomicFile(File(appContext.filesDir, "downloads.json"))
+    private val preferences = appContext.getSharedPreferences("download_preferences", Context.MODE_PRIVATE)
 
     init {
         if (!stagingDir.exists() && !stagingDir.mkdirs()) {
@@ -49,37 +65,119 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
     fun enqueue(url: String, title: String = DownloadFilePolicy.title(url), wifiOnly: Boolean = true): Long {
         synchronized(indexLock) {
             val available = StatFs(stagingDir.absolutePath).availableBytes
-            if (available < MINIMUM_FREE_BYTES) throw IOException("Free at least 16 MB of space before downloading")
+            if (!DownloadQueuePolicy.hasEnoughFreeSpace(available)) throw IOException("Free at least 16 MB of space before downloading")
+            val current = records()
+            if (current.any { it.url.equals(url, ignoreCase = true) } ||
+                library.all().any { it.sourceUrl?.equals(url, ignoreCase = true) == true }
+            ) {
+                throw IOException("This link is already in the download list.")
+            }
             val token = UUID.randomUUID().toString()
             val stagingName = "$token.part"
-            val request = DownloadManager.Request(Uri.parse(url))
-                .setTitle(title)
-                .setDescription("Saving a direct MP4 or WebM file")
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setAllowedOverRoaming(false)
-                .setAllowedOverMetered(!wifiOnly)
-                .setDestinationInExternalFilesDir(appContext, "download-staging", stagingName)
-            val id = manager.enqueue(request)
+            val key = nextQueueKey(current)
+            val record = DownloadRecord(
+                key, url, title, stagingName, wifiOnly = wifiOnly,
+                systemDownloadId = null, order = (current.maxOfOrNull { it.order } ?: -1L) + 1L
+            )
+            write(current + record)
             try {
-                write(records() + DownloadRecord(id, url, title, stagingName, wifiOnly = wifiOnly))
+                startWaiting()
             } catch (error: Exception) {
-                manager.remove(id)
-                File(stagingDir, stagingName).delete()
+                write(records().filterNot { it.downloadId == key })
                 throw error
             }
-            return id
+            return key
         }
+    }
+
+    /** Limit requests submitted to Android DownloadManager so its internal parallelism cannot exceed the user setting. */
+    private fun startWaiting() {
+        val all = records()
+        val limit = preferences.getInt("max_concurrent", 2).coerceIn(1, 3)
+        var active = all.count { record ->
+            record.systemDownloadId?.let { id -> systemStatus(id)?.let { it in ACTIVE_STATUSES } } == true
+        }
+        if (active >= limit) return
+        val launch = DownloadQueuePolicy.waitingKeys(all, active, limit).toSet()
+        for (waiting in all.filter { it.downloadId in launch }.sortedBy { it.order }) {
+            val request = request(waiting)
+            val systemId = manager.enqueue(request)
+            val updated = records().map {
+                if (it.downloadId == waiting.downloadId) it.copy(systemDownloadId = systemId) else it
+            }
+            write(updated)
+            active++
+        }
+    }
+
+    private fun request(record: DownloadRecord): DownloadManager.Request = DownloadManager.Request(Uri.parse(record.url))
+        .setTitle(record.title)
+        .setDescription("Saving a direct MP4 or WebM file")
+        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+        .setAllowedOverRoaming(false)
+        .setAllowedOverMetered(!record.wifiOnly)
+        .setDestinationInExternalFilesDir(appContext, "download-staging", record.stagingName)
+
+    private fun systemStatus(id: Long): Int? {
+        return manager.query(DownloadManager.Query().setFilterById(id)).use { cursor ->
+            if (cursor == null || !cursor.moveToFirst()) null
+            else cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+        }
+    }
+
+    private fun nextQueueKey(current: List<DownloadRecord>): Long {
+        var candidate = -1L
+        while (current.any { it.downloadId == candidate }) candidate--
+        return candidate
+    }
+
+    fun setConcurrency(limit: Int) {
+        require(limit in 1..3) { "Concurrent downloads must be between 1 and 3." }
+        synchronized(indexLock) {
+            preferences.edit().putInt("max_concurrent", limit).apply()
+            startWaiting()
+        }
+    }
+
+    fun concurrency(): Int = preferences.getInt("max_concurrent", 2).coerceIn(1, 3)
+
+    /** Move a waiting item one place earlier/later. Running transfers retain their Android order. */
+    fun move(downloadId: Long, direction: Int): Boolean {
+        require(direction == -1 || direction == 1)
+        synchronized(indexLock) {
+            val all = records().sortedBy { it.order }.toMutableList()
+            val index = all.indexOfFirst { it.downloadId == downloadId && it.systemDownloadId == null }
+            val target = index + direction
+            if (index < 0 || target !in all.indices || all[target].systemDownloadId != null) return false
+            val a = all[index]
+            val b = all[target]
+            all[index] = a.copy(order = b.order)
+            all[target] = b.copy(order = a.order)
+            write(all)
+            return true
+        }
+    }
+
+    data class StorageUsage(val savedBytes: Long, val incompleteBytes: Long, val availableBytes: Long)
+
+    fun storageUsage(): StorageUsage {
+        val saved = library.all().sumOf { it.sizeBytes.coerceAtLeast(0L) }
+        val incomplete = stagingDir.listFiles()?.filter { it.isFile && it.name.endsWith(".part") }
+            ?.sumOf { it.length() } ?: 0L
+        return StorageUsage(saved, incomplete, StatFs(stagingDir.absolutePath).availableBytes)
     }
 
     @Synchronized
     fun snapshots(): List<DownloadSnapshot> {
         synchronized(indexLock) {
             var changed = false
-            val snapshots = records().map { record ->
+            val snapshots = records().sortedBy { it.order }.map { record ->
                 if (record.failure != null) {
                     DownloadSnapshot(record, DownloadManager.STATUS_FAILED, DownloadState.FAILED, 0, 0, record.failure)
+                } else if (record.systemDownloadId == null) {
+                    DownloadSnapshot(record, DownloadManager.STATUS_PENDING, DownloadState.QUEUED, 0, 0, "Waiting in app queue")
                 } else {
-                    val query = DownloadManager.Query().setFilterById(record.downloadId)
+                    val query = DownloadManager.Query().setFilterById(record.systemDownloadId)
                     manager.query(query).use { cursor ->
                         if (cursor == null || !cursor.moveToFirst()) {
                             val failed = record.copy(failure = "Download was lost; retry it.")
@@ -101,6 +199,7 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
                 }
             }
             if (changed) write(snapshots.map { it.record })
+            startWaiting()
             return snapshots
         }
     }
@@ -108,7 +207,7 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
     @Synchronized
     fun publishCompleted(downloadId: Long): Boolean {
         synchronized(indexLock) {
-            val record = records().firstOrNull { it.downloadId == downloadId } ?: return false
+            val record = records().firstOrNull { it.systemDownloadId == downloadId } ?: return false
             val query = DownloadManager.Query().setFilterById(downloadId)
             val published = manager.query(query).use { cursor ->
                 if (cursor == null || !cursor.moveToFirst() ||
@@ -141,7 +240,7 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
                 }
                 val extension = actualExtension
                 try {
-                    library.importDownloadedFile(id, source, record.title, extension)
+                    library.importDownloadedFile(id, source, record.title, extension, record.url)
                 } catch (error: Exception) {
                     saveFailure(record, "Could not save this video: ${error.message ?: "storage error"}")
                     return false
@@ -150,7 +249,8 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
             if (published) {
                 manager.remove(downloadId)
                 File(stagingDir, record.stagingName).delete()
-                write(records().filterNot { it.downloadId == downloadId })
+                write(records().filterNot { it.downloadId == record.downloadId })
+                startWaiting()
             }
             return published
         }
@@ -159,42 +259,42 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
     @Synchronized
     fun cancel(downloadId: Long) {
         synchronized(indexLock) {
-            val record = records().firstOrNull { it.downloadId == downloadId } ?: return
-            manager.remove(downloadId)
+            val record = records().firstOrNull { it.downloadId == downloadId || it.systemDownloadId == downloadId } ?: return
+            record.systemDownloadId?.let { manager.remove(it) }
             File(stagingDir, record.stagingName).delete()
-            write(records().filterNot { it.downloadId == downloadId })
+            write(records().filterNot { it.downloadId == record.downloadId })
+            startWaiting()
         }
     }
 
     @Synchronized
     fun retry(downloadId: Long): Long {
         synchronized(indexLock) {
-            val record = records().firstOrNull { it.downloadId == downloadId }
+            val record = records().firstOrNull { it.downloadId == downloadId || it.systemDownloadId == downloadId }
                 ?: throw IOException("Download is no longer available")
-            val query = DownloadManager.Query().setFilterById(downloadId)
-            val alreadyDownloaded = manager.query(query).use { cursor ->
+            val queueKey = record.downloadId
+            val systemId = record.systemDownloadId
+            val query = systemId?.let { DownloadManager.Query().setFilterById(it) }
+            val alreadyDownloaded = query?.let { manager.query(it).use { cursor ->
                 cursor != null && cursor.moveToFirst() &&
                     cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL
-            }
+            } } ?: false
             if (alreadyDownloaded && record.failure?.startsWith("Could not save this video:") == true) {
-                write(records().map { if (it.downloadId == downloadId) it.copy(failure = null) else it })
-                return downloadId
+                write(records().map { if (it.downloadId == queueKey) it.copy(failure = null) else it })
+                return queueKey
             }
-            // Keep the original URL and failure details until the replacement was queued.
-            // A low-storage or DownloadManager error must not erase the only retryable record.
-            val replacement = enqueue(record.url, record.title, record.wifiOnly)
-            try {
-                cancel(downloadId)
-            } catch (error: Exception) {
-                runCatching { cancel(replacement) }
-                throw error
-            }
-            return replacement
+            systemId?.let { manager.remove(it) }
+            File(stagingDir, record.stagingName).delete()
+            write(records().map {
+                if (it.downloadId == queueKey) it.copy(failure = null, systemDownloadId = null) else it
+            })
+            startWaiting()
+            return queueKey
         }
     }
 
     private fun fail(record: DownloadRecord, message: String) {
-        manager.remove(record.downloadId)
+        record.systemDownloadId?.let { manager.remove(it) }
         File(stagingDir, record.stagingName).delete()
         saveFailure(record, message)
     }
@@ -215,7 +315,9 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
             DownloadRecord(
                 item.getLong("downloadId"), item.getString("url"), item.getString("title"),
                 item.getString("stagingName"), item.optString("failure").takeIf { it.isNotBlank() },
-                item.optBoolean("wifiOnly", false)
+                item.optBoolean("wifiOnly", false),
+                if (item.has("systemDownloadId") && !item.isNull("systemDownloadId")) item.getLong("systemDownloadId") else item.optLong("downloadId"),
+                item.optLong("order", index.toLong())
             )
         }
     }
@@ -230,6 +332,8 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
                 put("stagingName", record.stagingName)
                 put("failure", record.failure)
                 put("wifiOnly", record.wifiOnly)
+                put("systemDownloadId", record.systemDownloadId ?: JSONObject.NULL)
+                put("order", record.order)
             })
         }
         val stream = recordsFile.startWrite()
@@ -268,6 +372,8 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
         // Activity and completion receiver use distinct instances. Serializing only each
         // instance is insufficient: both edit downloads.json and the final library file.
         private val indexLock = Any()
-        private const val MINIMUM_FREE_BYTES = 16L * 1024L * 1024L
+        private val ACTIVE_STATUSES = setOf(
+            DownloadManager.STATUS_PENDING, DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PAUSED
+        )
     }
 }

@@ -17,7 +17,8 @@ data class StoredVideo(
     val fileName: String,
     val sizeBytes: Long,
     val positionMs: Long,
-    val durationMs: Long
+    val durationMs: Long,
+    val sourceUrl: String? = null
 )
 
 /** Display labels are metadata only; never use them as paths. */
@@ -102,7 +103,7 @@ class LibraryStore(private val context: Context) {
     }
 
     @Synchronized
-    fun importDownloadedFile(id: String, source: File, displayName: String, extension: String): Boolean {
+    fun importDownloadedFile(id: String, source: File, displayName: String, extension: String, sourceUrl: String? = null): Boolean {
         synchronized(indexLock) {
         require(id.matches(Regex("download-[0-9]+")))
         val existing = readIndex().firstOrNull { it.id == id }
@@ -121,7 +122,7 @@ class LibraryStore(private val context: Context) {
 
         val safeName = displayName.filterNot { it.isISOControl() || it == '/' || it == '\\' }
             .trim().take(200).ifBlank { "Downloaded video" }
-        val record = StoredVideo(id, safeName, destination.name, destination.length(), 0L, 0L)
+        val record = StoredVideo(id, safeName, destination.name, destination.length(), 0L, 0L, sourceUrl)
         // If a process dies after rename but before indexing, the finished file remains
         // available for re-indexing when the DownloadManager completion is rediscovered.
         writeIndex(readIndex().filterNot { it.id == id } + record)
@@ -180,7 +181,8 @@ class LibraryStore(private val context: Context) {
                 fileName = item.getString("fileName"),
                 sizeBytes = item.getLong("sizeBytes"),
                 positionMs = item.optLong("positionMs", 0L),
-                durationMs = item.optLong("durationMs", 0L)
+                durationMs = item.optLong("durationMs", 0L),
+                sourceUrl = item.opt("sourceUrl") as? String
             )
         }
     }
@@ -195,6 +197,7 @@ class LibraryStore(private val context: Context) {
                 put("sizeBytes", item.sizeBytes)
                 put("positionMs", item.positionMs)
                 put("durationMs", item.durationMs)
+                put("sourceUrl", item.sourceUrl)
             })
         }
         val contents = JSONObject().put("videos", videos).toString().toByteArray(Charsets.UTF_8)

@@ -148,3 +148,12 @@ Emulator run #11 executed all 9 Android instrumentation tests with zero failures
 
 - Added an Android 12+ emulator test that plays a local file, sends the system Home key, requires automatic Picture-in-Picture entry and verifies the Media3 player remains playing. The existing explicit PiP-button test remains separate.
 - Run against a device or emulator with system PiP enabled. A green build alone cannot verify the automatic transition; inspect the instrumentation result.
+
+## Milestone 2 — download queue and storage management (verification in progress)
+
+- The app now keeps stable queue-entry IDs separate from Android DownloadManager IDs. Waiting entries and their order live in the existing atomic queue index; on process recreation, DownloadManager IDs are reattached and the scheduler fills only available slots.
+- The concurrent-download preference defaults to two and is limited to 1–3. Only the configured number of requests is submitted to DownloadManager at once; a completed, failed or cancelled transfer frees a slot for the next waiting item. Existing per-download unmetered-network settings are applied when the item starts and survive retry.
+- Waiting entries can be moved earlier or later. Cancel removes the app queue entry and partial file. Retry reuses the failed queue entry and its place. Duplicate source links are rejected while queued or downloading and after the downloaded source is saved in the library.
+- The storage line totals indexed saved videos, staging `.part` files and available bytes on the download volume. Individual library rows include their file size. DownloadManager insufficient-space errors remain retryable and are displayed without deleting existing library files; the preflight check requires 16 MB available.
+- **More → Export video…** opens Android's document picker. A successful export copies the original MP4/WebM bytes and leaves the private offline file intact. Cancel does not touch either file; a failed document write attempts to remove the incomplete destination.
+- Regression coverage includes queue ordering/slot selection, the free-space threshold, duplicate rejection before and after a download, queue metadata recovery through a newly constructed manager, real cancellation/promotion/reordering on a local gated HTTP server, retry, and export byte-copy preservation. These tests are being wired into the Android build/emulator workflow now; do not treat this section as verified until green CI evidence is recorded below.

@@ -10,6 +10,8 @@ An **offline-first personal Android video library**, written in Kotlin with Medi
 - Resolve public PeerTube and Internet Archive item pages into available progressive MP4/WebM quality choices; the app asks the existing download queue to fetch only after the user picks a variant.
 - Open **Video sites and support** to see a list of ten sources and their current support status.
 - New downloads default to **unmetered connections only** (usually Wi-Fi). Users can explicitly permit metered mobile data; each download retains its setting for retries.
+- Downloads wait in a persistent ordered queue. Choose a limit of 1–3 simultaneous transfers (default 2), move waiting items, cancel or retry them, and prevent repeat downloads already queued or saved.
+- The library shows saved, incomplete and available storage; each video shows its size. **More → Export video…** copies a video through Android's file picker and keeps the offline copy.
 - Open the app without a network connection; watch saved videos with Media3, playback-position resume and Picture-in-Picture.
 - Manual landscape button, rename/delete, watched/resumable labels, newest-first display.
 - Saved local video files are not treated as temporary cache. They remain until explicit deletion, clearing app data or uninstall.

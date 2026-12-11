@@ -9,6 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.Closeable
@@ -16,6 +17,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.SocketException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.CountDownLatch
 
 /**
  * End-to-end DownloadManager + offline library checks against a device-local server.
@@ -32,11 +34,21 @@ class DownloadPipelineInstrumentedTest {
         LocalVideoServer(payload, "video/mp4").use { server ->
             val store = LibraryStore(app)
             val manager = DownloadQueue(app, store)
-            val downloadId = manager.enqueue(server.url("test.mp4"), "Loopback test MP4", wifiOnly = false)
-            val videoId = "download-$downloadId"
+            val queueKey = manager.enqueue(server.url("test.mp4"), "Loopback test MP4", wifiOnly = false)
+            try {
+                manager.enqueue(server.url("test.mp4"), "Duplicate", wifiOnly = false)
+                fail("An active duplicate URL must be rejected")
+            } catch (expected: java.io.IOException) {
+                assertTrue(expected.message!!.contains("already in the download list"))
+            }
+            val recoveredManager = DownloadQueue(app, store)
+            assertTrue("Queue metadata should survive a new manager instance", recoveredManager.snapshots().any { it.record.downloadId == queueKey })
+            val initial = manager.snapshots().first { it.record.downloadId == queueKey }
+            val systemId = initial.record.systemDownloadId!!
+            val videoId = "download-$systemId"
             try {
                 assertTrue("Completed MP4 should be published without opening the app", eventually(45_000) {
-                    val snapshot = manager.snapshots().firstOrNull { it.record.downloadId == downloadId }
+                    val snapshot = manager.snapshots().firstOrNull { it.record.downloadId == queueKey }
                     if (snapshot?.state == DownloadState.FAILED) {
                         throw AssertionError("DownloadManager failed: ${snapshot.detail}")
                     }
@@ -47,13 +59,19 @@ class DownloadPipelineInstrumentedTest {
                 assertTrue(store.fileFor(saved!!).isFile)
                 assertEquals(payload.size.toLong(), store.fileFor(saved).length())
                 assertEquals("mp4", MediaFileSniffer.detect(store.fileFor(saved)))
+                try {
+                    manager.enqueue(server.url("test.mp4"), "Duplicate completed video", wifiOnly = false)
+                    fail("A video already in the offline library must not be downloaded twice")
+                } catch (expected: java.io.IOException) {
+                    assertTrue(expected.message!!.contains("already in the download list"))
+                }
                 // Kill the HTTP origin and confirm persisted bytes are independent of it.
                 server.close()
                 assertTrue("Stored video should still exist after the server disappears", store.fileFor(saved).isFile)
                 assertFalse("Download should leave the staging queue after indexing",
-                    manager.snapshots().any { it.record.downloadId == downloadId })
+                    manager.snapshots().any { it.record.downloadId == queueKey })
             } finally {
-                manager.cancel(downloadId)
+                manager.cancel(queueKey)
                 store.remove(videoId)
             }
         }
@@ -65,28 +83,58 @@ class DownloadPipelineInstrumentedTest {
         LocalVideoServer(html, "video/mp4").use { server ->
             val store = LibraryStore(app)
             val manager = DownloadQueue(app, store)
-            val downloadId = manager.enqueue(server.url("fake.mp4"), "Fake MP4", wifiOnly = false)
-            val videoId = "download-$downloadId"
+            val queueKey = manager.enqueue(server.url("fake.mp4"), "Fake MP4", wifiOnly = false)
+            val systemId = manager.snapshots().first { it.record.downloadId == queueKey }.record.systemDownloadId!!
+            val videoId = "download-$systemId"
             try {
                 assertTrue("The system downloader must finish or reject the response", eventually(45_000) {
-                    manager.snapshots().firstOrNull { it.record.downloadId == downloadId }
+                    manager.snapshots().firstOrNull { it.record.downloadId == queueKey }
                         ?.state in setOf(DownloadState.COMPLETE, DownloadState.FAILED)
                 })
-                assertFalse("Fake MP4 must not be published", manager.publishCompleted(downloadId))
+                assertFalse("Fake MP4 must not be published", manager.publishCompleted(systemId))
                 assertEquals(null, store.find(videoId))
-                val retryId = manager.retry(downloadId)
+                val retryId = manager.retry(queueKey)
                 try {
-                    assertTrue("Retry should create a new system download", retryId != downloadId)
+                    assertEquals("Retry should preserve the queue entry", queueKey, retryId)
                     assertEquals(false, manager.snapshots().firstOrNull {
                         it.record.downloadId == retryId
                     }?.record?.wifiOnly)
-                    assertFalse("Replaced download should leave the queue",
-                        manager.snapshots().any { it.record.downloadId == downloadId })
                 } finally {
                     manager.cancel(retryId)
                 }
             } finally {
-                manager.cancel(downloadId)
+                manager.cancel(queueKey)
+            }
+        }
+    }
+
+    @Test
+    fun persistentQueueHonorsConcurrencyOrderAndCancellation() {
+        val payload = instrumentation.context.assets.open("smoke.mp4").use { it.readBytes() }
+        GatedVideoServer(payload).use { server ->
+            app.getSharedPreferences("download_preferences", Context.MODE_PRIVATE).edit().clear().commit()
+            val manager = DownloadQueue(app, LibraryStore(app))
+            assertEquals("The default queue limit should be two.", 2, manager.concurrency())
+            manager.setConcurrency(1)
+            val first = manager.enqueue(server.url("first.mp4"), "First", wifiOnly = false)
+            val second = manager.enqueue(server.url("second.mp4"), "Second", wifiOnly = false)
+            val third = manager.enqueue(server.url("third.mp4"), "Third", wifiOnly = false)
+            try {
+                assertEquals(1, manager.snapshots().count { it.record.systemDownloadId != null })
+                assertTrue(manager.move(third, -1))
+                assertEquals(listOf(first, third, second), manager.snapshots().map { it.record.downloadId })
+                manager.cancel(first)
+                val promoted = manager.snapshots()
+                assertNotNull("Freeing a slot should start the next item", promoted.first { it.record.downloadId == third }.record.systemDownloadId)
+                assertEquals(null, promoted.first { it.record.downloadId == second }.record.systemDownloadId)
+
+                manager.setConcurrency(2)
+                assertNotNull("Increasing the cap should fill an available slot", manager.snapshots().first { it.record.downloadId == second }.record.systemDownloadId)
+                assertEquals(2, manager.snapshots().count { it.record.systemDownloadId != null })
+            } finally {
+                manager.cancel(first)
+                manager.cancel(second)
+                manager.cancel(third)
             }
         }
     }
@@ -138,6 +186,43 @@ class DownloadPipelineInstrumentedTest {
         fun url(name: String): String = "http://127.0.0.1:${socket.localPort}/$name"
 
         override fun close() {
+            if (!socket.isClosed) socket.close()
+            thread.join(TimeUnit.SECONDS.toMillis(2))
+        }
+    }
+
+    private class GatedVideoServer(private val body: ByteArray) : Closeable {
+        private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        private val release = CountDownLatch(1)
+        private val thread = Thread({
+            while (!socket.isClosed) {
+                try {
+                    val client = socket.accept()
+                    Thread({
+                        client.use {
+                            it.soTimeout = 5_000
+                            val input = it.getInputStream().bufferedReader(Charsets.US_ASCII)
+                            while (true) {
+                                val line = input.readLine() ?: break
+                                if (line.isEmpty()) break
+                            }
+                            release.await(10, TimeUnit.SECONDS)
+                            val output = it.getOutputStream()
+                            output.write(("HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n").toByteArray(Charsets.US_ASCII))
+                            output.write(body)
+                            output.flush()
+                        }
+                    }, "gated-video-response").apply { isDaemon = true; start() }
+                } catch (_: SocketException) {
+                    break
+                }
+            }
+        }, "gated-video-server").apply { isDaemon = true; start() }
+
+        fun url(path: String) = "http://127.0.0.1:${socket.localPort}/$path"
+
+        override fun close() {
+            release.countDown()
             if (!socket.isClosed) socket.close()
             thread.join(TimeUnit.SECONDS.toMillis(2))
         }
