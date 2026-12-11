@@ -51,8 +51,9 @@ class PlaybackInteractionInstrumentedTest {
                         .filter { it.type == C.TRACK_TYPE_AUDIO }
                         .sumOf { it.length } == 2
                 })
-                val initialLanguage = selectedTrack(player, C.TRACK_TYPE_AUDIO)?.language
-                assertNotNull("Media3 should select an audio track before interaction", initialLanguage)
+                val initialLanguage = AtomicReference<String?>()
+                scenario.onActivity { initialLanguage.set(selectedTrack(player, C.TRACK_TYPE_AUDIO)?.language) }
+                assertNotNull("Media3 should select an audio track before interaction", initialLanguage.get())
 
                 scenario.onActivity { activity ->
                     activity.findViewById<Button>(R.id.playbackMore).performClick()
@@ -189,7 +190,11 @@ class PlaybackInteractionInstrumentedTest {
 
     private fun clickDialogItem(text: String) {
         val item = device.wait(Until.findObject(By.textContains(text)), 5_000)
-            ?: throw AssertionError("Expected dialog row containing '$text' was not shown")
+        if (item == null) {
+            val hierarchy = File(app.cacheDir, "playback-dialog.xml")
+            device.dumpWindowHierarchy(hierarchy)
+            throw AssertionError("Expected dialog row containing '$text' was not shown. UI: " + hierarchy.readText())
+        }
         item.click()
     }
 
