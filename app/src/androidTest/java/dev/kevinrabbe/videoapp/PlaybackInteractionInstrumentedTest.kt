@@ -8,6 +8,7 @@ import android.view.WindowManager
 import android.widget.Button
 import androidx.media3.common.C
 import androidx.media3.common.text.CueGroup
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ActivityScenario
@@ -101,7 +102,7 @@ class PlaybackInteractionInstrumentedTest {
                     val player = activity.findViewById<PlayerView>(R.id.playerView).player as ExoPlayer
                     playerRef.set(player)
                     player.pause()
-                    player.addListener(object : ExoPlayer.Listener {
+                    player.addListener(object : Player.Listener {
                         override fun onCues(cueGroup: CueGroup) {
                             visibleCue.set(cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() })
                         }
@@ -137,7 +138,7 @@ class PlaybackInteractionInstrumentedTest {
                 scenario.onActivity { activity ->
                     val player = activity.findViewById<PlayerView>(R.id.playerView).player as ExoPlayer
                     playerRef.set(player)
-                    player.addListener(object : ExoPlayer.Listener {
+                    player.addListener(object : Player.Listener {
                         override fun onCues(cueGroup: CueGroup) {
                             visibleCue.set(cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() })
                         }
