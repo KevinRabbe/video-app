@@ -9,6 +9,8 @@
     <string name="pip_accessibility">Picture in Picture</string>
     <string name="landscape">Landscape</string>
     <string name="follow_orientation">Auto rotate</string>
+    <string name="add_batch">Add multiple direct video links…</string>
+    <string name="cleanup_off">Watched video cleanup: off</string>
     <string name="playback_options">More</string>
     <string name="audio_tracks">Audio tracks</string>
     <string name="subtitle_tracks">Subtitle tracks</string>
