@@ -21,7 +21,8 @@ data class DownloadRecord(
     val wifiOnly: Boolean = true,
     // Queue identity stays stable while a waiting item is promoted to Android DownloadManager.
     val systemDownloadId: Long? = downloadId,
-    val order: Long = 0L
+    val order: Long = 0L,
+    val missingChecks: Int = 0
 )
 
 data class DownloadSnapshot(
@@ -95,7 +96,7 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
         val all = records()
         val limit = preferences.getInt("max_concurrent", 2).coerceIn(1, 3)
         var active = all.count { record ->
-            record.systemDownloadId?.let { id -> systemStatus(id)?.let { it in ACTIVE_STATUSES } } == true
+            record.systemDownloadId?.let { id -> systemStatus(id)?.let { it in ACTIVE_STATUSES } ?: true } == true
         }
         if (active >= limit) return
         val launch = DownloadQueuePolicy.waitingKeys(all, active, limit).toSet()
@@ -180,9 +181,18 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
                     val query = DownloadManager.Query().setFilterById(record.systemDownloadId)
                     manager.query(query).use { cursor ->
                         if (cursor == null || !cursor.moveToFirst()) {
-                            val failed = record.copy(failure = "Download was lost; retry it.")
+                            // DownloadManager can briefly omit a freshly enqueued row while its provider commits it.
+                            // Treat unknown rows as occupying a slot and only fail after repeated polls.
+                            val misses = record.missingChecks + 1
+                            val updated = if (misses >= MAX_MISSING_CHECKS) {
+                                record.copy(failure = "Download was lost; retry it.", systemDownloadId = null, missingChecks = 0)
+                            } else record.copy(missingChecks = misses)
                             changed = true
-                            DownloadSnapshot(failed, DownloadManager.STATUS_FAILED, DownloadState.FAILED, 0, 0, failed.failure!!)
+                            if (updated.failure != null) {
+                                DownloadSnapshot(updated, DownloadManager.STATUS_FAILED, DownloadState.FAILED, 0, 0, updated.failure)
+                            } else {
+                                DownloadSnapshot(updated, DownloadManager.STATUS_PENDING, DownloadState.QUEUED, 0, 0, "Waiting for Android download status")
+                            }
                         } else {
                             val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
                             val bytes = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
@@ -190,7 +200,7 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
                             val error = if (status == DownloadManager.STATUS_FAILED) {
                                 reason(cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)))
                             } else null
-                            val updated = if (error == null) record else record.copy(failure = error)
+                            val updated = if (error == null) record.copy(missingChecks = 0) else record.copy(failure = error, missingChecks = 0)
                             if (updated != record) changed = true
                             val state = DownloadStatePolicy.resolve(status, updated.failure)
                             DownloadSnapshot(updated, status, state, bytes, total, error ?: statusText(status, bytes, total, updated.wifiOnly))
@@ -293,7 +303,7 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
             systemId?.let { manager.remove(it) }
             File(stagingDir, record.stagingName).delete()
             write(records().map {
-                if (it.downloadId == queueKey) it.copy(failure = null, systemDownloadId = null) else it
+                if (it.downloadId == queueKey) it.copy(failure = null, systemDownloadId = null, missingChecks = 0) else it
             })
             startWaiting()
             return queueKey
@@ -324,7 +334,8 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
                 item.getString("stagingName"), item.optString("failure").takeIf { it.isNotBlank() },
                 item.optBoolean("wifiOnly", false),
                 if (item.has("systemDownloadId") && !item.isNull("systemDownloadId")) item.getLong("systemDownloadId") else item.optLong("downloadId"),
-                item.optLong("order", index.toLong())
+                item.optLong("order", index.toLong()),
+                item.optInt("missingChecks", 0)
             )
         }
     }
@@ -341,6 +352,7 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
                 put("wifiOnly", record.wifiOnly)
                 put("systemDownloadId", record.systemDownloadId ?: JSONObject.NULL)
                 put("order", record.order)
+                put("missingChecks", record.missingChecks)
             })
         }
         val stream = recordsFile.startWrite()
@@ -382,5 +394,6 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
         private val ACTIVE_STATUSES = setOf(
             DownloadManager.STATUS_PENDING, DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PAUSED
         )
+        private const val MAX_MISSING_CHECKS = 3
     }
 }

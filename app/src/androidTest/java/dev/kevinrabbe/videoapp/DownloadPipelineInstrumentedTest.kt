@@ -119,8 +119,9 @@ class DownloadPipelineInstrumentedTest {
             val first = manager.enqueue(server.url("first.mp4"), "First", wifiOnly = false)
             val second = manager.enqueue(server.url("second.mp4"), "Second", wifiOnly = false)
             val third = manager.enqueue(server.url("third.mp4"), "Third", wifiOnly = false)
+            val testKeys = setOf(first, second, third)
             try {
-                assertEquals(1, manager.snapshots().count { it.record.systemDownloadId != null })
+                assertEquals(1, manager.snapshots().count { it.record.downloadId in testKeys && it.record.systemDownloadId != null })
                 assertTrue(manager.move(third, -1))
                 assertEquals(listOf(first, third, second), manager.snapshots().map { it.record.downloadId })
                 manager.cancel(first)
@@ -130,7 +131,7 @@ class DownloadPipelineInstrumentedTest {
 
                 manager.setConcurrency(2)
                 assertNotNull("Increasing the cap should fill an available slot", manager.snapshots().first { it.record.downloadId == second }.record.systemDownloadId)
-                assertEquals(2, manager.snapshots().count { it.record.systemDownloadId != null })
+                assertEquals(2, manager.snapshots().count { it.record.downloadId in testKeys && it.record.systemDownloadId != null })
             } finally {
                 manager.cancel(first)
                 manager.cancel(second)
