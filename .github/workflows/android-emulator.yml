@@ -58,7 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           keystore="$RUNNER_TEMP/video-app-test-signing.jks"
-          keytool -genkeypair -v -keystore "$keystore" -storepass test-store-pass -keypass test-key-pass \
+          keytool -genkeypair -v -storetype JKS -keystore "$keystore" -storepass test-store-pass -keypass test-key-pass \
             -alias video-app-ci -keyalg RSA -keysize 2048 -validity 365 \
             -dname "CN=Video App CI Test"
           export VIDEO_APP_KEYSTORE_FILE="$keystore"
