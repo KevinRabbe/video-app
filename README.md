@@ -2,6 +2,10 @@
 
 An **offline-first personal Android video library**, written in Kotlin with Media3/ExoPlayer. No ads, accounts, analytics, embedded browser or custom brightness/volume controls.
 
+## Development control
+
+[PROJECT_CONTROL.md](docs/PROJECT_CONTROL.md) is the authoritative current goal, acceptance criteria and remaining tasks. [AGENTS.md](AGENTS.md) defines the division between management and implementation. Historical documentation is reference only.
+
 ## Working features
 
 - Import local video files into app-owned persistent storage.
@@ -17,7 +21,7 @@ An **offline-first personal Android video library**, written in Kotlin with Medi
 - Playback options include external SRT/VTT subtitles, embedded audio/subtitle track selection, speed control, configurable double-tap seeking, a sleep timer and next-episode playback.
 - Batch-add up to 50 direct media links with optional series/episode metadata; batch mode skips duplicates and follows the same concurrency/network preferences as the queue.
 - Optional watched-video cleanup defaults off. Choose 7/30/90 days and protect any video from cleanup individually.
-- Saved local video files are not treated as temporary cache. They remain until explicit deletion, clearing app data or uninstall.
+- Saved local video files are not treated as temporary cache. They remain until explicit deletion, enabled watched-video cleanup, clearing app data or uninstall.
 
 **Source verification:** Wikimedia Commons was verified with a CC BY 2.0 original WebM, licence/creator metadata and audio/video checks. media.ccc.de was verified with a permitted CC BY 4.0 page and small MP4 quality in [live workflow run #22](https://github.com/KevinRabbe/video-app/actions/runs/48837779206). Internet Archive page sharing, title and quality selection, download, combined audio/video, offline playback with no validated network, resume, and PiP passed in [Android emulator run #14](https://github.com/KevinRabbe/video-app/actions/runs/48704490695). PeerTube has parser tests but still needs a live-instance end-to-end check. Physical-phone behavior is unverified.
 

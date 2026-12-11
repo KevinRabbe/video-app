@@ -1,4 +1,6 @@
-# Implementation plan and acceptance criteria
+# Implementation history and verification evidence
+
+**Management note (2026-12-11):** This document preserves historical implementation and verification records. The authoritative current work queue and acceptance criteria are in [PROJECT_CONTROL.md](PROJECT_CONTROL.md); earlier milestone instructions are superseded.
 
 ## M1 — Offline playback foundation (source included)
 
@@ -161,7 +163,7 @@ Emulator run #11 executed all 9 Android instrumentation tests with zero failures
 - **More → Export video…** opens Android's document picker. A successful export copies the original MP4/WebM bytes and leaves the private offline file intact. Cancelling before choosing a document is a no-op; provider-open and partial-write failures trigger best-effort deletion of the incomplete destination. The source video remains untouched.
 - JVM coverage passes for queue ordering/slot selection, the free-space threshold, export cancellation, provider-open and partial-write failures, partial-output cleanup attempts, and export byte-copy/source preservation. Emulator coverage exercises queue persistence, duplicate rejection, local HTTP download and invalid-media rejection, retry, cancellation, reordering, concurrency and failure-slot release. The active download recovery test gates its local response so the assertion cannot race instant fixture completion.
 - Code checkpoint [`1d8929b`](https://github.com/KevinRabbe/video-app/commit/1d8929b06598ede48fed53d4dbac1bb784f3da42) passed [Android build run #98](https://github.com/KevinRabbe/video-app/actions/runs/48832099559) (JVM tests, debug APK assembly and upload) and [Android emulator run #75](https://github.com/KevinRabbe/video-app/actions/runs/48832099466) (all 20 instrumented tests passed; 0 skipped, 0 failed). The installable `video-app-debug-apk` artifact is available from the build run.
-- The APK is an unsigned debug build. Automated coverage exercises the export helper and safe failure cleanup; driving Android's actual SAF picker on a physical phone remains a manual verification item.
+- The APK is a debug-signed test build (not a stable owner-signed release). Automated coverage exercises the export helper and safe failure cleanup; driving Android's actual SAF picker on a physical phone remains a manual verification item.
 ## Milestone 3 — library and series organization (verified December 11, 2026)
 
 - Series groups can be created, renamed and removed. Removing a group only unassigns its videos; it does not delete media bytes.

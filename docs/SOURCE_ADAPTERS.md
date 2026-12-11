@@ -24,6 +24,7 @@ Keep the native Kotlin/Media3 offline library stable even if an external streami
 
 ### PeerTube
 
+- The app requires the instance API to explicitly report downloadEnabled=true before offering any files.
 - The app requests the same instance's documented `/api/v1/videos/{id}` metadata endpoint for `/videos/watch/{id}` and `/w/{shortId}` pages.
 - It offers only listed progressive MP4/WebM files whose API metadata says they contain both audio and video. Quality is sorted highest first; size is shown only when the instance provides it.
 - HLS playlists, video-only files, and instances that omit the audio/video fields are not offered. This deliberately fails closed rather than queueing an unplayable file.
@@ -97,7 +98,9 @@ Current supported flow:
 - Respect the existing unmetered-download preference and use the exact same persistent library for every adapter.
 - Cache nothing that becomes a compulsory online dependency for playback.
 
-## Next validation gates
+## Historical validation gates
+
+Current task priorities and source blocker decisions are managed in [PROJECT_CONTROL.md](PROJECT_CONTROL.md).
 
 1. Verify a live PeerTube instance end-to-end with a permitted combined audio/video file. The smoke-test target is now PeerTube's project-linked demo video on its documented stable demo instance, but CI still could not resolve `peertube.cpy.re` in run #26; live PeerTube support remains unverified.
 2. Verify an Internet Archive item without a combined file, transient metadata failures, retry, and host updates do not affect direct downloads or saved media.
