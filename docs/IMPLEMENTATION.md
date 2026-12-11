@@ -10,9 +10,9 @@
 - Explicit delete with confirmation; no automatic deletion.
 - Unit tests for resume checkpoint and CI debug APK build.
 
-**Current validation:** The initial source build and unit test workflow passed on GitHub Actions on 2026-12-10 and produced a debug APK. Manual Android behavior, including PiP, still requires a device smoke test.
+**Current validation:** Android 15 emulator regressions and the permitted Internet Archive share-to-offline-playback flow pass; see the verified run links under Website adapter research. Physical-phone behavior remains unverified.
 
-## M2 — User-supplied links and download manager (Codex target)
+## M2 — User-supplied links and download manager (implemented)
 
 - Paste a URL (no embedded web browser). Accept Android ACTION_SEND text/plain.
 - Validate http/https URLs with informative errors before any network call.
@@ -24,11 +24,11 @@
 
 **Implementation notes:** Android Share pre-fills the URL field and still requires the user to press Save. Android DownloadManager owns the resumable network transfer and notification; the app stores its queue metadata across restarts. Completed files are checked for MP4/WebM content, copied into private persistent library storage through a `.part` file, then indexed. Incomplete files never appear in the library. Cancellation removes both the system transfer and staging file. Android retries transient interruptions; terminal failures offer Retry and Remove.
 
-**Visible limitations:** Only direct HTTP/HTTPS MP4 and WebM files are supported. A page URL (including YouTube, Aniworld, or SerienStream) is not extracted and will fail the media-type check after the server response. Unknown-length downloads rely on Android's storage error reporting after the initial 16 MB free-space check. No download is started automatically from a shared link.
+**Visible limitations:** Direct HTTP/HTTPS MP4 and WebM files are supported. Internet Archive and PeerTube page URLs can resolve through their public metadata APIs and offer listed progressive MP4/WebM files to the same download queue. Internet Archive has passed end-to-end testing with a permitted CC BY 3.0 item; PeerTube still needs live-instance verification. YouTube, Aniworld and SerienStream page links remain unsupported and are rejected before transfer. Unknown-length downloads rely on Android's storage error reporting after the initial 16 MB free-space check. No download is started automatically from a shared link.
 
 ## M3 — Site compatibility and optional UX refinements
 
-- Research legal, permitted source compatibility before adding extractors. YouTube / Aniworld / SerienStream are desired sources but not currently supported.
+- Research legal, permitted source compatibility before adding extractors. Internet Archive is verified end-to-end for a permitted item. PeerTube has parser/API coverage but still needs a live end-to-end test. YouTube / Aniworld / SerienStream remain unsupported.
 - Site URLs typically identify pages, not direct downloadable media; test each host separately.
 - Honor DRM, licensing, and platform access restrictions. Do not promise arbitrary site support.
 - Video quality selection where sources expose it; no hidden network on playback.
@@ -95,7 +95,7 @@ The Gradle 8.13 wrapper is checked in and used by GitHub Actions. Run `./gradlew
 - Emulator run #8 (2026-12-10) exposed a real regression: the manifest receiver did **not** receive the DownloadManager completion broadcast with `android:exported="false"`. Its background-publication assertion failed, while other instrumentation tests completed.
 - The receiver is now exported so Android's separately-UID DownloadProvider can deliver the broadcast. The handler is intentionally defensive: it acts **only** on an existing queue download ID and re-queries Android DownloadManager for `STATUS_SUCCESSFUL`, checks file bytes/MIME, and publishes only a file staged under the app-owned directory. A forged broadcast cannot create or authorize a new download.
 - MainActivity polls only metadata and updates the library when video IDs change, so the finished file appears in an already-open library without redrawing rows on every poll.
-- The fixed behavior remains unverified until the follow-up emulator run passes.
+- The follow-up Android 15 emulator [run #9](https://github.com/KevinRabbe/video-app/actions/runs/48657836179) passed the background-publication tests, including the receiver path.
 
 ## Wi-Fi-only download protection
 
