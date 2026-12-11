@@ -189,7 +189,7 @@ class PlaybackInteractionInstrumentedTest {
                     activity.findViewById<PlayerView>(R.id.playerView).player!!.seekTo(5_000L)
                     activity.findViewById<Button>(R.id.playbackMore).performClick()
                 }
-                clickDialogItem("Seek interval")
+                clickDialogItem("Double-tap seek interval")
                 clickDialogItem("15 seconds")
                 assertEquals(15, preferences.getInt("seek_interval_seconds", 10))
 
@@ -262,7 +262,9 @@ class PlaybackInteractionInstrumentedTest {
                 }
                 clickDialogItem("Sleep timer")
                 clickDialogItem("15 minutes")
-                assertTrue("Selecting a timer should set a deadline", sleepTimerEnd(activityRef.get()) > System.currentTimeMillis())
+                assertTrue("Selecting a timer should set a deadline", eventually(3_000) {
+                    sleepTimerEnd(activityRef.get()) > System.currentTimeMillis()
+                })
 
                 scenario.onActivity { it.findViewById<Button>(R.id.playbackMore).performClick() }
                 clickDialogItem("Sleep timer")
@@ -277,8 +279,9 @@ class PlaybackInteractionInstrumentedTest {
                 scenario.onActivity { startSleepTimer(it, System.currentTimeMillis() + 2_500L) }
                 scenario.recreate()
                 scenario.onActivity { activityRef.set(it) }
-                assertTrue("A pending timer should restore after Activity recreation",
-                    sleepTimerEnd(activityRef.get()) > System.currentTimeMillis())
+                assertTrue("A pending timer should restore after Activity recreation", eventually(2_000) {
+                    sleepTimerEnd(activityRef.get()) > System.currentTimeMillis()
+                })
 
                 assertTrue("The restored timer should pause playback on expiry", eventually(5_000) {
                     val activity = activityRef.get()
