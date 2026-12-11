@@ -25,6 +25,7 @@ import androidx.test.uiautomator.Until
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -201,6 +202,9 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
     @Test
     fun publicPeerTubePageDownloadsItsPermittedAudioVideoFile() {
         val resolution = MediaPageResolver().resolve(peerTubePageUrl)
+        if (resolution is MediaPageResolution.Failed && resolution.message.startsWith("Could not reach that source")) {
+            assumeTrue("PeerTube instance DNS is unavailable in this runner: ${resolution.message}", false)
+        }
         assertTrue("Public PeerTube page should resolve: $resolution", resolution is MediaPageResolution.Found)
         val media = (resolution as MediaPageResolution.Found).media
         assertTrue("PeerTube title should come from public metadata", media.title.contains("What is PeerTube", ignoreCase = true))

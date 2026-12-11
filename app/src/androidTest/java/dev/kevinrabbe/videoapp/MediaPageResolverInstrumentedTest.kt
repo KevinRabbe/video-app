@@ -16,6 +16,7 @@ class MediaPageResolverInstrumentedTest {
         val metadata = JSONObject()
             .put("name", "Permitted sample")
             .put("licence", 7)
+            .put("downloadEnabled", true)
             .put("files", JSONArray()
                 .put(peerTubeFile(720, "720p", "https://tube.example/download/720.mp4", true, true, 4_000_000L))
                 .put(peerTubeFile(1080, "1080p", "https://tube.example/download/1080.webm", true, true, 8_000_000L))
@@ -63,8 +64,21 @@ class MediaPageResolverInstrumentedTest {
     }
 
     @Test
+    fun peertubeWithDownloadsDisabledFailsClosed() {
+        val metadata = JSONObject()
+            .put("downloadEnabled", false)
+            .put("files", JSONArray().put(peerTubeFile(720, "720p", "https://tube.example/download/720.mp4", true, true, 4_000_000L)))
+        val resolver = MediaPageResolver { metadata }
+
+        val result = resolver.resolve("https://tube.example/videos/watch/video-123")
+
+        assertTrue(result is MediaPageResolution.Unsupported)
+        assertTrue((result as MediaPageResolution.Unsupported).message.contains("does not allow downloads"))
+    }
+
+    @Test
     fun peertubeWithoutCombinedAudioAndVideoFailsClosed() {
-        val metadata = JSONObject().put("files", JSONArray()
+        val metadata = JSONObject().put("downloadEnabled", true).put("files", JSONArray()
             .put(peerTubeFile(720, "720p", "https://tube.example/download/720.mp4", false, true, 4_000_000L)))
         val resolver = MediaPageResolver { metadata }
 

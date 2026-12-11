@@ -76,6 +76,9 @@ class MediaPageResolver(
         val apiUrl = page.resolve("${match.first}/api/v1/videos/${encodePathPart(match.second)}")
         return try {
             val data = fetchJson(apiUrl.toASCIIString())
+            if (!data.optBoolean("downloadEnabled", false)) {
+                return MediaPageResolution.Unsupported("This PeerTube video or instance does not allow downloads.")
+            }
             val files = data.optJSONArray("files")
                 ?: return MediaPageResolution.Unsupported("This PeerTube instance does not list downloadable files.")
             val variants = buildList {
