@@ -78,18 +78,22 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
                     activity.findViewById<Button>(R.id.saveUrl).performClick()
                 }
                 val pickerPrompt = By.textContains("Choose a quality to download")
+                val metadataError = By.textContains("Could not check this page:")
                 var pickerShown = false
                 for (attempt in 0..2) {
-                    if (device.wait(Until.hasObject(pickerPrompt), 30_000)) {
+                    // Resolver network timeouts can take 30 seconds; leave time for
+                    // the UI thread to publish the failure before deciding to retry.
+                    if (device.wait(Until.hasObject(pickerPrompt), 45_000)) {
                         pickerShown = true
                         break
                     }
+                    val errorShown = device.wait(Until.hasObject(metadataError), 15_000)
                     val statusRef = AtomicReference<String>()
                     scenario.onActivity { activity ->
                         statusRef.set(activity.findViewById<TextView>(R.id.status).text.toString())
                     }
                     val statusText = statusRef.get()
-                    if (!statusText.startsWith("Could not check this page:") || attempt == 2) {
+                    if (!errorShown || !statusText.startsWith("Could not check this page:") || attempt == 2) {
                         throw AssertionError("Page title and quality picker did not appear. Status: $statusText")
                     }
                     scenario.onActivity { activity ->
