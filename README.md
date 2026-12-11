@@ -14,9 +14,14 @@ An **offline-first personal Android video library**, written in Kotlin with Medi
 - The library shows saved, incomplete and available storage; each video shows its size. **More → Export video…** copies a video through Android's file picker and keeps the offline copy.
 - Open the app without a network connection; watch saved videos with Media3, playback-position resume and Picture-in-Picture.
 - Manual landscape button, rename/delete, series groups, season/episode labels, filename suggestions, library search and sorting, watched/in-progress filters, Continue Watching, and locally cached thumbnails.
+- Playback options include external SRT/VTT subtitles, embedded audio/subtitle track selection, speed control, configurable double-tap seeking, a sleep timer and next-episode playback.
+- Batch-add up to 50 direct media links with optional series/episode metadata; batch mode skips duplicates and follows the same concurrency/network preferences as the queue.
+- Optional watched-video cleanup defaults off. Choose 7/30/90 days and protect any video from cleanup individually.
 - Saved local video files are not treated as temporary cache. They remain until explicit deletion, clearing app data or uninstall.
 
 **Source verification:** Internet Archive page sharing, title and quality selection, download, combined audio/video, offline playback with no validated network, resume, and PiP passed in [Android emulator run #14](https://github.com/KevinRabbe/video-app/actions/runs/48704490695). PeerTube has parser tests but still needs a live-instance end-to-end check. Physical-phone behavior is unverified.
+
+**Batch limitation:** Batch mode accepts direct video-file links. Website adapters do not currently enumerate series episodes.
 
 **Not implemented:** YouTube, AniWorld and SerienStream page extraction. Their page links remain unsupported; use official offline features where available. The ten-entry source view shows which page adapters are implemented or still under evaluation. No DRM/access bypass exists.
 
