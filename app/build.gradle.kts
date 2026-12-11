@@ -51,6 +51,14 @@ android {
     }
 
     buildTypes {
+        if (personalSigningReady) {
+            create("personalTest") {
+                initWith(getByName("debug"))
+                signingConfig = signingConfigs.getByName("personalRelease")
+                matchingFallbacks += listOf("debug")
+            }
+        }
+
         release {
             isMinifyEnabled = false
             if (personalSigningReady) {
