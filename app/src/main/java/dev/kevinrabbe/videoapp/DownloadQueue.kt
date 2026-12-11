@@ -398,6 +398,6 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
         private val ACTIVE_STATUSES = setOf(
             DownloadManager.STATUS_PENDING, DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PAUSED
         )
-        private const val MAX_MISSING_CHECKS = 3
+        private const val MAX_MISSING_CHECKS = 8
     }
 }

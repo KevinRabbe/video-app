@@ -35,26 +35,34 @@ class DownloadPipelineInstrumentedTest {
             val store = LibraryStore(app)
             val manager = DownloadQueue(app, store)
             val queueKey = manager.enqueue(server.url("test.mp4"), "Loopback test MP4", wifiOnly = false)
+            var videoId: String? = null
             try {
-                manager.enqueue(server.url("test.mp4"), "Duplicate", wifiOnly = false)
-                fail("An active duplicate URL must be rejected")
-            } catch (expected: java.io.IOException) {
-                assertTrue(expected.message!!.contains("already in the download list"))
-            }
-            val recoveredManager = DownloadQueue(app, store)
-            assertTrue("Queue metadata should survive a new manager instance", recoveredManager.snapshots().any { it.record.downloadId == queueKey })
-            val initial = manager.snapshots().first { it.record.downloadId == queueKey }
-            val systemId = initial.record.systemDownloadId!!
-            val videoId = "download-$systemId"
-            try {
+                val initial = manager.snapshots().first { it.record.downloadId == queueKey }
+                val systemId = initial.record.systemDownloadId!!
+                val savedVideoId = "download-$systemId"
+                videoId = savedVideoId
+                assertTrue(
+                    "DownloadManager did not connect (id=$systemId, state=${initial.state}, detail=${initial.detail}, system=${systemDownloadStatus(systemId)})",
+                    server.awaitFirstRequest(10, TimeUnit.SECONDS)
+                )
+                try {
+                    manager.enqueue(server.url("test.mp4"), "Duplicate", wifiOnly = false)
+                    fail("An active duplicate URL must be rejected")
+                } catch (expected: java.io.IOException) {
+                    assertTrue(expected.message!!.contains("already in the download list"))
+                }
+                val recoveredManager = DownloadQueue(app, store)
+                assertTrue("Queue metadata should survive a new manager instance", recoveredManager.snapshots().any { it.record.downloadId == queueKey })
+                val initial = manager.snapshots().first { it.record.downloadId == queueKey }
+                val systemId = initial.record.systemDownloadId!!
                 assertTrue("Completed MP4 should be published without opening the app", eventually(45_000) {
                     val snapshot = manager.snapshots().firstOrNull { it.record.downloadId == queueKey }
                     if (snapshot?.state == DownloadState.FAILED) {
                         throw AssertionError("DownloadManager failed: ${snapshot.detail}")
                     }
-                    store.find(videoId) != null
+                    store.find(savedVideoId) != null
                 })
-                val saved = store.find(videoId)
+                val saved = store.find(savedVideoId)
                 assertNotNull("Downloaded file must be in the offline library", saved)
                 assertTrue(store.fileFor(saved!!).isFile)
                 assertEquals(payload.size.toLong(), store.fileFor(saved).length())
@@ -72,7 +80,7 @@ class DownloadPipelineInstrumentedTest {
                     manager.snapshots().any { it.record.downloadId == queueKey })
             } finally {
                 manager.cancel(queueKey)
-                store.remove(videoId)
+                videoId?.let { store.remove(it) }
             }
         }
     }
@@ -87,6 +95,7 @@ class DownloadPipelineInstrumentedTest {
             val queueKey = manager.enqueue(server.url("fake.mp4"), "Fake MP4", wifiOnly = false)
             val systemId = manager.snapshots().first { it.record.downloadId == queueKey }.record.systemDownloadId!!
             val videoId = "download-$systemId"
+            assertTrue("DownloadManager did not connect to the invalid-media fixture", server.awaitFirstRequest(10, TimeUnit.SECONDS))
             val nextKey = manager.enqueue(server.url("next.mp4"), "Next after invalid file", wifiOnly = false)
             try {
                 assertTrue("The system downloader must finish or reject the response", eventually(45_000) {
@@ -122,7 +131,12 @@ class DownloadPipelineInstrumentedTest {
             manager.setConcurrency(1)
             assertEquals(1, manager.concurrency())
             val first = manager.enqueue(server.url("first.mp4"), "First", wifiOnly = false)
-            assertTrue("The first request should reach the local server", server.awaitFirstRequest(10, TimeUnit.SECONDS))
+            val firstSnapshot = manager.snapshots().first { it.record.downloadId == first }
+            val firstSystemId = firstSnapshot.record.systemDownloadId!!
+            assertTrue(
+                "First request did not reach local server (id=$firstSystemId, state=${firstSnapshot.state}, detail=${firstSnapshot.detail}, system=${systemDownloadStatus(firstSystemId)})",
+                server.awaitFirstRequest(10, TimeUnit.SECONDS)
+            )
             val second = manager.enqueue(server.url("second.mp4"), "Second", wifiOnly = false)
             val third = manager.enqueue(server.url("third.mp4"), "Third", wifiOnly = false)
             val testKeys = setOf(first, second, third)
@@ -155,15 +169,25 @@ class DownloadPipelineInstrumentedTest {
         return false
     }
 
+    private fun systemDownloadStatus(id: Long): String = runCatching {
+        app.getSystemService(DownloadManager::class.java)
+            .query(DownloadManager.Query().setFilterById(id)).use { cursor ->
+                if (cursor == null || !cursor.moveToFirst()) "missing"
+                else "${cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))}:${cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))}"
+            }
+    }.getOrElse { "query-error:${it.message}" }
+
     private class LocalVideoServer(
         private val body: ByteArray,
         private val contentType: String
     ) : Closeable {
         private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        private val accepted = CountDownLatch(1)
         private val thread = Thread({
             while (!socket.isClosed) {
                 try {
                     socket.accept().use { client ->
+                        accepted.countDown()
                         client.soTimeout = 5_000
                         val input = client.getInputStream().bufferedReader(Charsets.US_ASCII)
                         while (true) {
@@ -194,6 +218,8 @@ class DownloadPipelineInstrumentedTest {
         }
 
         fun url(name: String): String = "http://127.0.0.1:${socket.localPort}/$name"
+
+        fun awaitFirstRequest(timeout: Long, unit: TimeUnit): Boolean = accepted.await(timeout, unit)
 
         override fun close() {
             if (!socket.isClosed) socket.close()
