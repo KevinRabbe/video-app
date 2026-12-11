@@ -7,7 +7,7 @@ An **offline-first personal Android video library**, written in Kotlin with Medi
 - Import local video files into app-owned persistent storage.
 - Paste a URL or share text containing a link from a normal Android browser.
 - Download direct MP4/WebM files through Android DownloadManager, including background completion and retry. A downloaded error page does not enter the playable library.
-- Resolve public PeerTube, Internet Archive and media.ccc.de item pages into available progressive MP4/WebM quality choices; the app asks the existing download queue to fetch only after the user picks a variant.
+- Resolve public PeerTube, Internet Archive, media.ccc.de and Wikimedia Commons file pages into available progressive MP4/WebM quality choices; the app asks the existing download queue to fetch only after the user picks a variant.
 - Open **Video sites and support** to see a list of ten sources and their current support status.
 - New downloads default to **unmetered connections only** (usually Wi-Fi). Users can explicitly permit metered mobile data; each download retains its setting for retries.
 - Downloads wait in a persistent ordered queue. Choose a limit of 1–3 simultaneous transfers (default 2), move waiting items, cancel or retry them, and prevent repeat downloads already queued or saved.
@@ -19,7 +19,7 @@ An **offline-first personal Android video library**, written in Kotlin with Medi
 - Optional watched-video cleanup defaults off. Choose 7/30/90 days and protect any video from cleanup individually.
 - Saved local video files are not treated as temporary cache. They remain until explicit deletion, clearing app data or uninstall.
 
-**Source verification:** media.ccc.de was verified with a permitted CC BY 4.0 page and small MP4 quality in [live workflow run #22](https://github.com/KevinRabbe/video-app/actions/runs/48837779206). Internet Archive page sharing, title and quality selection, download, combined audio/video, offline playback with no validated network, resume, and PiP passed in [Android emulator run #14](https://github.com/KevinRabbe/video-app/actions/runs/48704490695). PeerTube has parser tests but still needs a live-instance end-to-end check. Physical-phone behavior is unverified.
+**Source verification:** Wikimedia Commons was verified with a CC BY 2.0 original WebM, licence/creator metadata and audio/video checks. media.ccc.de was verified with a permitted CC BY 4.0 page and small MP4 quality in [live workflow run #22](https://github.com/KevinRabbe/video-app/actions/runs/48837779206). Internet Archive page sharing, title and quality selection, download, combined audio/video, offline playback with no validated network, resume, and PiP passed in [Android emulator run #14](https://github.com/KevinRabbe/video-app/actions/runs/48704490695). PeerTube has parser tests but still needs a live-instance end-to-end check. Physical-phone behavior is unverified.
 
 **Batch limitation:** Batch mode accepts direct video-file links. Website adapters do not currently enumerate series episodes.
 

@@ -39,6 +39,7 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
     private val device by lazy { UiDevice.getInstance(instrumentation) }
     private val pageUrl = "https://archive.org/details/BigBuckBunny_328"
     private val mediaCccPageUrl = "https://media.ccc.de/v/vcfb26-110781-eroffnungsveranstaltung"
+    private val commonsPageUrl = "https://commons.wikimedia.org/wiki/File:Video-1564524973.webm"
     private val peerTubePageUrl = "https://framatube.org/videos/watch/9c9de5e8-0a1e-484a-b099-e80766180a6d"
 
     @Test
@@ -199,6 +200,51 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
         }
     }
 
+
+    @Test
+    fun permittedCommonsFilePageDownloadsLicensedVideoAndShowsAttribution() {
+        val resolution = MediaPageResolver().resolve(commonsPageUrl)
+        assertTrue("Wikimedia Commons file page should resolve: $resolution", resolution is MediaPageResolution.Found)
+        val media = (resolution as MediaPageResolution.Found).media
+        assertTrue("The original file title should be shown", media.title.contains("Video-1564524973"))
+        assertTrue("The file licence should be visible", media.rightsNote.contains("CC BY 2.0"))
+        assertTrue("The creator attribution should be visible", media.rightsNote.contains("Becker1999"))
+        val selected = media.variants.singleOrNull {
+            DownloadFilePolicy.extension(null, it.url) == "webm" && it.sizeBytes?.let { size -> size in 1_000_000L..10_000_000L } == true
+        }
+        assertNotNull("A small original WebM should be available", selected)
+
+        val store = LibraryStore(app)
+        val queue = DownloadQueue(app, store)
+        val chosen = selected!!
+        val initialIds = store.all().map { it.id }.toSet()
+        val queueKey = queue.enqueue(chosen.url, media.title, wifiOnly = false)
+        var videoId: String? = null
+        try {
+            assertTrue("The licensed Commons WebM should finish downloading", eventually(180_000) {
+                val item = store.all().firstOrNull {
+                    it.id !in initialIds && it.sourceUrlHash == DownloadUrlIdentity.key(chosen.url)
+                }
+                if (item != null) {
+                    videoId = item.id
+                    return@eventually true
+                }
+                val failed = queue.snapshots().firstOrNull {
+                    it.record.downloadId == queueKey && it.state == DownloadState.FAILED
+                }
+                if (failed != null) throw AssertionError("Wikimedia Commons transfer failed: ${failed.detail}")
+                false
+            })
+            val saved = store.find(videoId!!)!!
+            val file = store.fileFor(saved)
+            assertTrue("The downloaded Commons file should be present", file.isFile)
+            assertEquals("webm", MediaFileSniffer.detect(file))
+            assertHasAudioAndVideo(file)
+        } finally {
+            queue.cancel(queueKey)
+            videoId?.let { runCatching { store.remove(it) } }
+        }
+    }
 
     @Test
     fun permittedMediaCccPageOffersQualityAndDownloadsPlayableFile() {

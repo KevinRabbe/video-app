@@ -76,6 +76,54 @@ class MediaPageResolverInstrumentedTest {
     }
 
     @Test
+    fun wikimediaCommonsFilePageResolvesDirectVideoAndAttribution() {
+        var requested = ""
+        val image = JSONObject()
+            .put("url", "https://upload.wikimedia.org/wikipedia/commons/a/ab/Video-1564524973.webm")
+            .put("mime", "video/webm")
+            .put("size", 5_010_000L)
+            .put("height", 720)
+            .put("extmetadata", JSONObject()
+                .put("LicenseShortName", JSONObject().put("value", "CC BY 2.0"))
+                .put("LicenseUrl", JSONObject().put("value", "https://creativecommons.org/licenses/by/2.0/"))
+                .put("Artist", JSONObject().put("value", "<a href=\"https://commons.wikimedia.org/wiki/User:Becker1999\">Becker1999</a>")))
+        val page = JSONObject()
+            .put("title", "File:Video-1564524973.webm")
+            .put("imageinfo", JSONArray().put(image))
+        val resolver = MediaPageResolver { apiUrl ->
+            requested = apiUrl
+            JSONObject().put("query", JSONObject().put("pages", JSONArray().put(page)))
+        }
+
+        val result = resolver.resolve("https://commons.wikimedia.org/wiki/File:Video-1564524973.webm") as MediaPageResolution.Found
+
+        assertEquals("https://commons.wikimedia.org/w/api.php?action=query&prop=imageinfo&format=json&formatversion=2&iiprop=url%7Csize%7Cmime%7Cextmetadata&titles=File%3AVideo-1564524973.webm", requested)
+        assertEquals("Video-1564524973", result.media.title)
+        assertTrue(result.media.rightsNote.contains("CC BY 2.0"))
+        assertTrue(result.media.rightsNote.contains("Becker1999"))
+        assertEquals(1, result.media.variants.size)
+        assertEquals("720p · WEBM", result.media.variants.first().label)
+        assertEquals(5_010_000L, result.media.variants.first().sizeBytes)
+    }
+
+    @Test
+    fun wikimediaCommonsWithoutMachineReadableLicenceFailsClosed() {
+        val image = JSONObject()
+            .put("url", "https://upload.wikimedia.org/wikipedia/commons/a/ab/file.webm")
+            .put("mime", "video/webm")
+            .put("extmetadata", JSONObject())
+        val resolver = MediaPageResolver {
+            JSONObject().put("query", JSONObject().put("pages", JSONArray().put(
+                JSONObject().put("title", "File:file.webm").put("imageinfo", JSONArray().put(image))
+            )))
+        }
+
+        val result = resolver.resolve("https://commons.wikimedia.org/wiki/File:file.webm")
+
+        assertTrue(result is MediaPageResolution.Unsupported)
+    }
+
+    @Test
     fun internetArchiveOffersOnlyMp4AndWebmAndShowsRights() {
         var requested = ""
         val metadata = JSONObject()
@@ -101,6 +149,7 @@ class MediaPageResolverInstrumentedTest {
     @Test
     fun catalogIsCappedAndUnsupportedSitesAreClearlyMarked() {
         assertEquals(10, VideoSiteCatalog.sites.size)
+        assertTrue(VideoSiteCatalog.sites.first { it.name == "Wikimedia Commons" }.status.contains("Verified"))
         assertTrue(VideoSiteCatalog.sites.first { it.name == "media.ccc.de" }.status.contains("Verified"))
         assertTrue(VideoSiteCatalog.sites.first { it.name == "YouTube" }.status.contains("not supported"))
         assertTrue(VideoSiteCatalog.sites.first { it.name == "Aniworld" }.status.contains("Not supported"))

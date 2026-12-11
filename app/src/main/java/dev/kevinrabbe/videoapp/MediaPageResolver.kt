@@ -1,5 +1,6 @@
 package dev.kevinrabbe.videoapp
 
+import android.text.Html
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.IOException
@@ -37,7 +38,7 @@ object VideoSiteCatalog {
         VideoSite("PeerTube", "Page resolver implemented; live-instance verification is pending."),
         VideoSite("Internet Archive", "End-to-end verified with a permitted CC BY 3.0 item; check item rights."),
         VideoSite("Direct MP4/WebM links", "Supported."),
-        VideoSite("Wikimedia Commons", "Not integrated yet; use a direct video-file link for now."),
+        VideoSite("Wikimedia Commons", "Verified with a permitted video file; check the file-page licence and attribution."),
         VideoSite("media.ccc.de", "Verified with a permitted CC BY 4.0 video; check the event licence."),
         VideoSite("NASA video", "Direct downloads only; page-link support is not integrated."),
         VideoSite("Vimeo", "Use an official download option when available; page links are not supported."),
@@ -56,7 +57,9 @@ class MediaPageResolver(
         val host = uri.host?.lowercase()?.trimEnd('.') ?: return false
         val path = uri.path.orEmpty()
         return (isArchiveHost(host) && path.startsWith("/details/")) ||
-            peerTubeVideoId(path) != null || (isMediaCccHost(host) && mediaCccSlug(path) != null)
+            peerTubeVideoId(path) != null ||
+            (isMediaCccHost(host) && mediaCccSlug(path) != null) ||
+            (isCommonsHost(host) && commonsFileTitle(path) != null)
     }
 
     fun resolve(url: String): MediaPageResolution {
@@ -66,6 +69,7 @@ class MediaPageResolver(
             ?: return MediaPageResolution.Failed("The link has no valid host.")
         return when {
             isArchiveHost(host) -> resolveArchive(uri)
+            isCommonsHost(host) && commonsFileTitle(uri.path.orEmpty()) != null -> resolveCommons(uri)
             isMediaCccHost(host) && mediaCccSlug(uri.path.orEmpty()) != null -> resolveMediaCcc(uri)
             peerTubeVideoId(uri.path.orEmpty()) != null -> resolvePeerTube(uri)
             else -> MediaPageResolution.Unsupported("This page has no supported video download options yet.")
@@ -115,6 +119,78 @@ class MediaPageResolver(
             MediaPageResolution.Failed(explain(error))
         }
     }
+
+    private fun resolveCommons(page: URI): MediaPageResolution {
+        val fileTitle = commonsFileTitle(page.path.orEmpty())
+            ?: return MediaPageResolution.Unsupported("Paste a Wikimedia Commons video file page link.")
+        val endpoint = "https://commons.wikimedia.org/w/api.php?action=query&prop=imageinfo" +
+            "&format=json&formatversion=2&iiprop=url%7Csize%7Cmime%7Cextmetadata&titles=" + encodePathPart(fileTitle)
+        return try {
+            val data = fetchJson(endpoint)
+            val pages = data.optJSONObject("query")?.optJSONArray("pages")
+                ?: return MediaPageResolution.Unsupported("Wikimedia Commons returned no file metadata.")
+            val pageInfo = pages.optJSONObject(0)
+                ?: return MediaPageResolution.Unsupported("That Wikimedia Commons file was not found.")
+            val image = pageInfo.optJSONArray("imageinfo")?.optJSONObject(0)
+                ?: return MediaPageResolution.Unsupported("That Wikimedia Commons page has no downloadable file.")
+            val mime = image.optString("mime").substringBefore(';').trim().lowercase()
+            if (mime !in setOf("video/mp4", "video/webm")) {
+                return MediaPageResolution.Unsupported("Only progressive MP4 and WebM files are supported from Wikimedia Commons.")
+            }
+            val rawUrl = image.optString("url")
+            val validUrl = (DownloadUrlValidator.validate(rawUrl) as? UrlValidation.Valid)?.url
+                ?: return MediaPageResolution.Unsupported("Wikimedia Commons did not provide a valid file URL.")
+            val downloadHost = runCatching { URI(validUrl).host?.lowercase() }.getOrNull()
+            if (downloadHost != "upload.wikimedia.org") {
+                return MediaPageResolution.Unsupported("The file URL is not hosted by Wikimedia Commons.")
+            }
+            val license = pageInfo.optJSONObject("extmetadata")
+                ?.optJSONObject("LicenseShortName")?.optString("value").orEmpty().let(::plainMetadata)
+            if (license.isBlank()) {
+                return MediaPageResolution.Unsupported("This file page has no machine-readable licence. Check it manually before using a direct file link.")
+            }
+            val metadata = pageInfo.optJSONObject("extmetadata") ?: JSONObject()
+            val licenseUrl = metadata.optJSONObject("LicenseUrl")?.optString("value").orEmpty().let(::plainMetadata)
+            val artist = metadata.optJSONObject("Artist")?.optString("value").orEmpty().let(::plainMetadata)
+            val credit = listOfNotNull(license.takeIf { it.isNotBlank() }, artist.takeIf { it.isNotBlank() })
+                .joinToString(" · ")
+            val rightsNote = buildString {
+                append("Licence and attribution: ").append(credit).append(".")
+                if (licenseUrl.isNotBlank()) append(" Licence details: ").append(licenseUrl)
+            }.take(600)
+            val extension = DownloadFilePolicy.extension(mime, validUrl)
+                ?: return MediaPageResolution.Unsupported("That Commons file is not a supported MP4 or WebM.")
+            val height = image.optInt("height", 0).coerceAtLeast(0)
+            val quality = if (height > 0) "${height}p" else extension.uppercase()
+            val title = pageInfo.optString("title").removePrefix("File:").substringBeforeLast('.').replace('_', ' ').take(200)
+            MediaPageResolution.Found(
+                ResolvedMediaPage(
+                    title = title.ifBlank { "Wikimedia Commons video" },
+                    source = "Wikimedia Commons",
+                    rightsNote = rightsNote,
+                    variants = listOf(MediaVariant(
+                        validUrl, "$quality · ${extension.uppercase()}", height, image.optLong("size", -1L).takeIf { it > 0L }
+                    ))
+                )
+            )
+        } catch (error: Exception) {
+            MediaPageResolution.Failed(explain(error))
+        }
+    }
+
+    private fun commonsFileTitle(path: String): String? {
+        val title = path.substringAfter("/wiki/", "").takeIf { it.isNotBlank() } ?: return null
+        val prefix = title.substringBefore(':', "")
+        if (!prefix.equals("File", ignoreCase = true) && !prefix.equals("Image", ignoreCase = true)) return null
+        val name = title.substringAfter(':', "").trim()
+        if (name.isBlank()) return null
+        return "File:$name"
+    }
+
+    private fun isCommonsHost(host: String) = host == "commons.wikimedia.org"
+
+    private fun plainMetadata(value: String): String =
+        Html.fromHtml(value, Html.FROM_HTML_MODE_LEGACY).toString().replace(Regex("\\s+"), " ").trim().take(300)
 
     private fun resolveMediaCcc(page: URI): MediaPageResolution {
         val slug = mediaCccSlug(page.path.orEmpty())
@@ -259,7 +335,12 @@ class MediaPageResolver(
             connection.readTimeout = 18_000
             connection.instanceFollowRedirects = true
             connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("User-Agent", "OfflineVideo/0.1 (personal Android app)")
+            val userAgent = if (url.startsWith("https://commons.wikimedia.org/w/api.php")) {
+                "OfflineVideo/0.1 (https://github.com/KevinRabbe/video-app)"
+            } else {
+                "OfflineVideo/0.1 (personal Android app)"
+            }
+            connection.setRequestProperty("User-Agent", userAgent)
             try {
                 val status = connection.responseCode
                 if (status !in 200..299) throw IOException("The source returned HTTP $status.")

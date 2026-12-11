@@ -8,6 +8,13 @@ Keep the native Kotlin/Media3 offline library stable even if an external streami
 
 ## Implemented website links
 
+### Wikimedia Commons
+
+- The app requests the official MediaWiki Action API for the exact `File:` page, including file URL, size, MIME, height and extmetadata.
+- It uses the official [MediaWiki Action API](https://www.mediawiki.org/wiki/API:Imageinfo) and its [machine-readable file metadata](https://commons.wikimedia.org/wiki/Commons:Machine-readable_data). It offers only the original progressive MP4/WebM file served by `upload.wikimedia.org`; files without machine-readable licence metadata are not offered.
+- The quality row includes available resolution and size. The rights note includes the machine-readable licence and artist/creator when present. Check the file page for full attribution terms.
+- Live Android smoke coverage uses `Video-1564524973.webm` (CC BY 2.0), downloads the original WebM, and verifies its audio and video tracks.
+
 ### media.ccc.de
 
 - The app searches the official public event JSON API for the exact page slug and reads that event's recordings.
@@ -101,7 +108,7 @@ Current supported flow:
 
 - YouTube page downloads are not supported. Use YouTube's official offline feature where available; do not use an extractor to bypass platform restrictions.
 - Aniworld and SerienStream remain unsupported. Do not scrape third-party players/hosts, authentication flows, or protected streams.
-- Vimeo, Wikimedia Commons, media.ccc.de, and NASA page URLs are not integrated. Direct MP4/WebM links remain supported regardless of host.
+- Vimeo and NASA page URLs are not integrated. Direct MP4/WebM links remain supported regardless of host.
 - NewPipeExtractor and yt-dlp were investigated as alternatives, not added. The compatibility, licensing, and maintenance considerations below remain relevant only if future work proposes one.
 
 Any additional dependency or new source adapter still requires a separate compatibility and permitted-media review before it is exposed in the app.
