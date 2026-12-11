@@ -1,10 +1,28 @@
 # Website-link support: technical decision record
 
-Last reviewed: 2026-12-11. **This is research only; none of these site adapters is implemented or verified in the APK.**
+Last reviewed: 2026-12-11. This document records current behavior and remaining source research. Website resolution uses public metadata APIs only; see `MediaPageResolver.kt` and `MediaPageResolverInstrumentedTest.kt`.
 
 ## Constraints
 
 Keep the native Kotlin/Media3 offline library stable even if an external streaming website changes. A copied page URL is not the same as a direct, downloadable MP4/WebM URL. No embedded browser, accounts, ads or required background cloud server. Any source adapter must gracefully fail without disabling access to previously saved files. Downloads must be explicitly initiated by the user for material they are permitted to save; do not bypass DRM, authentication or access restrictions.
+
+## Implemented website links
+
+### PeerTube
+
+- The app requests the same instance's documented `/api/v1/videos/{id}` metadata endpoint for `/videos/watch/{id}` and `/w/{shortId}` pages.
+- It offers only listed progressive MP4/WebM files whose API metadata says they contain both audio and video. Quality is sorted highest first; size is shown only when the instance provides it.
+- HLS playlists, video-only files, and instances that omit the audio/video fields are not offered. This deliberately fails closed rather than queueing an unplayable file.
+- The UI displays the instance and a reminder to check the licence. Verify the item's actual licence and permission before downloading.
+- No extractor dependency, embedded browser, login, player scraping, or DRM/access-control bypass is used.
+
+### Internet Archive
+
+- The app requests the public `/metadata/{identifier}` API for `archive.org/details/{identifier}` links.
+- It offers listed `.mp4` and `.webm` files, showing resolution when it is present in the file name/format, along with known file size and the item's licence/rights field where supplied.
+- Check the individual item's rights statement and access terms before saving.
+
+These are API-contract implementations with instrumented parser tests. A permitted live-host download and offline playback still need end-to-end verification. The site catalog in the app lists no more than ten entries and marks unimplemented sources clearly.
 
 ## Options investigated
 
@@ -35,13 +53,13 @@ Official EJS requirements: https://github.com/yt-dlp/yt-dlp/wiki/EJS
 
 Treat each as a separately researched source. A page URL may reference third-party player/host pages; individual hosts can have different downloadable formats, authentication and licensing restrictions. Never claim these sites are supported without permitted test media and documented tests per host. Do not implement DRM or access-control circumvention.
 
-## Proposed separation
+## Source boundary
 
-Introduce a source-resolution boundary **only when working functionality is ready**:
+Current supported flow:
 
-`User supplied URL -> URL validation -> optional source adapter -> explicit playable/downloadable variant -> existing offline download queue -> local library -> Media3/PiP`
+`User supplied URL -> URL validation -> optional metadata resolver -> explicit playable/downloadable variant -> existing offline download queue -> local library -> Media3/PiP`
 
-- Adapter result must distinguish `Unsupported`, `PermissionRequired`, `TemporaryFailure`, and `AvailableVariants`.
+- Resolver results distinguish found media, unsupported pages, and temporary/other failures.
 - Metadata extraction and network work occur away from the main/UI thread, without delaying offline startup.
 - User reviews the resolved title, available quality and approximate size (only if known), then explicitly starts a download.
 - Support only direct combined audio+video formats initially. Segmented HLS/DASH and audio/video muxing require a separate carefully tested download path.
@@ -49,13 +67,18 @@ Introduce a source-resolution boundary **only when working functionality is read
 - Respect the existing unmetered-download preference and use the exact same persistent library for every adapter.
 - Cache nothing that becomes a compulsory online dependency for playback.
 
-## Exit criteria for the first supported source
+## Next validation gates
 
-1. Confirm dependency license, available API, minimum Android version and APK-size delta.
-2. Build a separately testable adapter against authorized/public test media.
-3. Prove it returns a downloadable **combined** stream, with a robust unsupported/error path.
-4. Save the stream offline; kill the network; reopen it in Media3 and PiP with resume.
-5. Verify failure/retry cases and host updates cannot break the base direct-file player.
-6. Review platform terms, access rights and any redistribution obligations before shipping.
+1. Use permitted public items on a PeerTube instance and Internet Archive to verify API responses and direct files.
+2. Save an explicitly selected combined stream offline; disable the network; reopen it in Media3 and PiP with resume.
+3. Verify an unsupported instance, an item without a combined file, network errors, retry, and host updates do not affect direct downloads or saved media.
+4. Review the item's licence and source terms before each download. Never bypass DRM, login, or other access controls.
 
-This decision record does **not** authorize adding a new dependency or enabling an untested download button.
+## Not implemented
+
+- YouTube page downloads are not supported. Use YouTube's official offline feature where available; do not use an extractor to bypass platform restrictions.
+- Aniworld and SerienStream remain unsupported. Do not scrape third-party players/hosts, authentication flows, or protected streams.
+- Vimeo, Wikimedia Commons, media.ccc.de, and NASA page URLs are not integrated. Direct MP4/WebM links remain supported regardless of host.
+- NewPipeExtractor and yt-dlp were investigated as alternatives, not added. The compatibility, licensing, and maintenance considerations below remain relevant only if future work proposes one.
+
+Any additional dependency or new source adapter still requires a separate compatibility and permitted-media review before it is exposed in the app.

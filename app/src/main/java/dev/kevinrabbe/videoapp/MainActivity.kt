@@ -1,6 +1,7 @@
 package dev.kevinrabbe.videoapp
 
 import android.content.Intent
+import android.app.AlertDialog
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -45,7 +46,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var saveUrlButton: Button
     private lateinit var wifiOnlyCheckbox: CheckBox
     private lateinit var urlInput: EditText
+    private lateinit var videoSourcesButton: Button
     private val downloadPrefs by lazy { getSharedPreferences("download_settings", MODE_PRIVATE) }
+    private val pageResolver by lazy { MediaPageResolver() }
     private val refreshDownloads = object : Runnable {
         override fun run() {
             if (!downloadsVisible || isFinishing || isDestroyed) return
@@ -96,8 +99,10 @@ class MainActivity : ComponentActivity() {
             downloadPrefs.edit().putBoolean("wifi_only", checked).apply()
         }
         urlInput = findViewById(R.id.videoUrl)
+        videoSourcesButton = findViewById(R.id.videoSources)
         importButton.setOnClickListener { selectVideo.launch(arrayOf("video/*")) }
         saveUrlButton.setOnClickListener { startDownload() }
+        videoSourcesButton.setOnClickListener { showVideoSources() }
         handleIncomingShare(intent)
         // onResume will render once after creation (and again when returning from playback).
         // Avoid double-reading and double-building the library during cold startup.
@@ -150,25 +155,78 @@ class MainActivity : ComponentActivity() {
                     status.text = unsupported
                     return
                 }
-                val wifiOnly = wifiOnlyCheckbox.isChecked
                 saveUrlButton.isEnabled = false
-                status.text = "Adding download…"
-                imports.execute {
-                    val result = runCatching { queue().enqueue(validation.url, wifiOnly = wifiOnly) }
-                    runOnUiThread {
-                        saveUrlButton.isEnabled = true
-                        status.text = result.fold(
-                            onSuccess = {
-                                if (wifiOnly) "Download queued (unmetered networks only)."
-                                else "Download queued (metered data allowed)."
-                            },
-                            onFailure = { "Could not start download: " + (it.message ?: "Unknown error") }
-                        )
-                        requestDownloadsRefresh()
+                if (pageResolver.isKnownPage(validation.url)) {
+                    status.text = "Checking available video qualities…"
+                    imports.execute {
+                        val result = pageResolver.resolve(validation.url)
+                        runOnUiThread {
+                            saveUrlButton.isEnabled = true
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            when (result) {
+                                is MediaPageResolution.Found -> showVideoVariants(result.media)
+                                is MediaPageResolution.Unsupported -> status.text = result.message
+                                is MediaPageResolution.Failed -> status.text = "Could not check this page: ${result.message}"
+                            }
+                        }
                     }
+                } else {
+                    enqueueDownload(validation.url, DownloadFilePolicy.title(validation.url))
                 }
             }
         }
+    }
+
+    private fun enqueueDownload(url: String, title: String) {
+        val wifiOnly = wifiOnlyCheckbox.isChecked
+        saveUrlButton.isEnabled = false
+        status.text = "Adding download…"
+        imports.execute {
+            val result = runCatching { queue().enqueue(url, title, wifiOnly) }
+            runOnUiThread {
+                saveUrlButton.isEnabled = true
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                status.text = result.fold(
+                    onSuccess = {
+                        if (wifiOnly) "Download queued (unmetered networks only)."
+                        else "Download queued (metered data allowed)."
+                    },
+                    onFailure = { "Could not start download: " + (it.message ?: "Unknown error") }
+                )
+                requestDownloadsRefresh()
+            }
+        }
+    }
+
+    private fun showVideoVariants(media: ResolvedMediaPage) {
+        val options = media.variants.map { variant ->
+            val size = variant.sizeBytes?.let { " · ${readableSize(it)}" }.orEmpty()
+            "${variant.label}$size"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(media.title)
+            .setMessage("${media.source}\n${media.rightsNote}\n\nChoose a quality to download:")
+            .setItems(options) { _, selected ->
+                val variant = media.variants[selected]
+                enqueueDownload(variant.url, "${media.title} (${variant.label})")
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun readableSize(bytes: Long): String = when {
+        bytes >= 1_000_000_000L -> "${bytes / 1_000_000_000L} GB"
+        bytes >= 1_000_000L -> "${bytes / 1_000_000L} MB"
+        bytes >= 1_000L -> "${bytes / 1_000L} KB"
+        else -> "$bytes B"
+    }
+
+    private fun showVideoSources() {
+        AlertDialog.Builder(this)
+            .setTitle("Video sites and support")
+            .setMessage(VideoSiteCatalog.sites.joinToString("\n\n") { "${it.name} — ${it.status}" })
+            .setPositiveButton("Done", null)
+            .show()
     }
 
     private fun queue(): DownloadQueue = downloadQueue ?: DownloadQueue(applicationContext, store)

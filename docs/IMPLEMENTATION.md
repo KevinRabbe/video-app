@@ -120,7 +120,7 @@ Android emulator CI reinstalls the debug APK after instrumentation and then perf
 
 ## Website adapter research
 
-See [SOURCE_ADAPTERS.md](SOURCE_ADAPTERS.md) for a current comparison of NewPipeExtractor versus yt-dlp on Android, relevant minimum-SDK/licensing constraints, and acceptance gates. No page-link extractor has been implemented or verified in this branch.
+See [SOURCE_ADAPTERS.md](SOURCE_ADAPTERS.md) for current website-link behavior and the NewPipeExtractor versus yt-dlp research. PeerTube and Internet Archive pages now resolve through public metadata APIs and offer listed progressive MP4/WebM qualities to the existing download queue. API/parser instrumentation coverage is included; live permitted-host download, offline playback, resume and PiP verification remain pending. YouTube, Aniworld and SerienStream page extraction remain unsupported.
 
 ## Startup CI correction, December 11
 

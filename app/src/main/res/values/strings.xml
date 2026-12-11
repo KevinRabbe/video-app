@@ -14,5 +14,6 @@
     <string name="save_offline">Save for offline</string>
     <string name="wifi_only_downloads">Unmetered connections only (usually Wi-Fi)</string>
     <string name="downloads">Downloads</string>
+    <string name="video_sources">Video sites and support</string>
 </resources>
 

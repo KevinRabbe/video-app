@@ -7,12 +7,14 @@ An **offline-first personal Android video library**, written in Kotlin with Medi
 - Import local video files into app-owned persistent storage.
 - Paste a URL or share text containing a link from a normal Android browser.
 - Download direct MP4/WebM files through Android DownloadManager, including background completion and retry. A downloaded error page does not enter the playable library.
+- Resolve public PeerTube and Internet Archive item pages into available progressive MP4/WebM quality choices; the app asks the existing download queue to fetch only after the user picks a variant.
+- Open **Video sites and support** to see a list of ten sources and their current support status.
 - New downloads default to **unmetered connections only** (usually Wi-Fi). Users can explicitly permit metered mobile data; each download retains its setting for retries.
 - Open the app without a network connection; watch saved videos with Media3, playback-position resume and Picture-in-Picture.
 - Manual landscape button, rename/delete, watched/resumable labels, newest-first display.
 - Saved local video files are not treated as temporary cache. They remain until explicit deletion, clearing app data or uninstall.
 
-**Not implemented:** YouTube, Aniworld and SerienStream page extraction. Sharing those page URLs currently displays an unsupported-source error. Do not equate direct-file downloading with streaming-website support; no DRM/access bypass exists.
+**Not implemented:** YouTube, Aniworld and SerienStream page extraction. Their page links remain unsupported; use official offline features where available. PeerTube and Internet Archive have API/parser tests, but live-host download, offline playback and real-device checks are still pending. No DRM/access bypass exists.
 
 ## Build and verification
 
