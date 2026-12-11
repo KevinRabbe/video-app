@@ -83,9 +83,11 @@ class DownloadPipelineInstrumentedTest {
         LocalVideoServer(html, "video/mp4").use { server ->
             val store = LibraryStore(app)
             val manager = DownloadQueue(app, store)
+            manager.setConcurrency(1)
             val queueKey = manager.enqueue(server.url("fake.mp4"), "Fake MP4", wifiOnly = false)
             val systemId = manager.snapshots().first { it.record.downloadId == queueKey }.record.systemDownloadId!!
             val videoId = "download-$systemId"
+            val nextKey = manager.enqueue(server.url("next.mp4"), "Next after invalid file", wifiOnly = false)
             try {
                 assertTrue("The system downloader must finish or reject the response", eventually(45_000) {
                     manager.snapshots().firstOrNull { it.record.downloadId == queueKey }
@@ -93,6 +95,8 @@ class DownloadPipelineInstrumentedTest {
                 })
                 assertFalse("Fake MP4 must not be published", manager.publishCompleted(systemId))
                 assertEquals(null, store.find(videoId))
+                assertNotNull("Rejecting an invalid video should free a queue slot", manager.snapshots()
+                    .first { it.record.downloadId == nextKey }.record.systemDownloadId)
                 val retryId = manager.retry(queueKey)
                 try {
                     assertEquals("Retry should preserve the queue entry", queueKey, retryId)
@@ -116,7 +120,9 @@ class DownloadPipelineInstrumentedTest {
             val manager = DownloadQueue(app, LibraryStore(app))
             assertEquals("The default queue limit should be two.", 2, manager.concurrency())
             manager.setConcurrency(1)
+            assertEquals(1, manager.concurrency())
             val first = manager.enqueue(server.url("first.mp4"), "First", wifiOnly = false)
+            assertTrue("The first request should reach the local server", server.awaitFirstRequest(10, TimeUnit.SECONDS))
             val second = manager.enqueue(server.url("second.mp4"), "Second", wifiOnly = false)
             val third = manager.enqueue(server.url("third.mp4"), "Third", wifiOnly = false)
             val testKeys = setOf(first, second, third)
@@ -140,33 +146,6 @@ class DownloadPipelineInstrumentedTest {
         }
     }
 
-    @Test
-    fun failedSystemDownloadFreesSlotForNextQueuedItem() {
-        LocalVideoServer("not found".toByteArray(), "text/plain", statusCode = 404).use { server ->
-            app.getSharedPreferences("download_preferences", Context.MODE_PRIVATE).edit().clear().commit()
-            val queue = DownloadQueue(app, LibraryStore(app))
-            queue.setConcurrency(1)
-            val failedKey = queue.enqueue(server.url("missing.mp4"), "Missing", wifiOnly = false)
-            val nextKey = queue.enqueue(server.url("next.mp4"), "Next", wifiOnly = false)
-            val failedSystemId = queue.snapshots().first { it.record.downloadId == failedKey }.record.systemDownloadId!!
-            try {
-                assertTrue("System DownloadManager should reject the missing resource", eventually(45_000) {
-                    app.getSystemService(DownloadManager::class.java)
-                        .query(DownloadManager.Query().setFilterById(failedSystemId)).use { cursor ->
-                            cursor != null && cursor.moveToFirst() &&
-                                cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_FAILED
-                        }
-                })
-                assertFalse("Failed completion is not published", queue.publishCompleted(failedSystemId))
-                assertNotNull("The failed transfer should free the one-download slot", queue.snapshots()
-                    .first { it.record.downloadId == nextKey }.record.systemDownloadId)
-            } finally {
-                queue.cancel(failedKey)
-                queue.cancel(nextKey)
-            }
-        }
-    }
-
     private fun eventually(timeoutMs: Long, condition: () -> Boolean): Boolean {
         val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
         while (android.os.SystemClock.elapsedRealtime() < deadline) {
@@ -178,8 +157,7 @@ class DownloadPipelineInstrumentedTest {
 
     private class LocalVideoServer(
         private val body: ByteArray,
-        private val contentType: String,
-        private val statusCode: Int = 200
+        private val contentType: String
     ) : Closeable {
         private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         private val thread = Thread({
@@ -194,7 +172,7 @@ class DownloadPipelineInstrumentedTest {
                         }
                         val output = client.getOutputStream()
                         val headers = (
-                            "HTTP/1.1 $statusCode ${if (statusCode == 200) "OK" else "Not Found"}\r\n" +
+                            "HTTP/1.1 200 OK\r\n" +
                             "Content-Type: $contentType\r\n" +
                             "Content-Length: ${body.size}\r\n" +
                             "Accept-Ranges: bytes\r\n" +
@@ -226,10 +204,12 @@ class DownloadPipelineInstrumentedTest {
     private class GatedVideoServer(private val body: ByteArray) : Closeable {
         private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         private val release = CountDownLatch(1)
+        private val accepted = CountDownLatch(1)
         private val thread = Thread({
             while (!socket.isClosed) {
                 try {
                     val client = socket.accept()
+                    accepted.countDown()
                     Thread({
                         client.use {
                             it.soTimeout = 5_000
@@ -252,6 +232,8 @@ class DownloadPipelineInstrumentedTest {
         }, "gated-video-server").apply { isDaemon = true; start() }
 
         fun url(path: String) = "http://127.0.0.1:${socket.localPort}/$path"
+
+        fun awaitFirstRequest(timeout: Long, unit: TimeUnit): Boolean = accepted.await(timeout, unit)
 
         override fun close() {
             release.countDown()

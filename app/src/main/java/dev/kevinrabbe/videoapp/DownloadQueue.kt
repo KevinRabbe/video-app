@@ -313,11 +313,15 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
     private fun fail(record: DownloadRecord, message: String) {
         record.systemDownloadId?.let { manager.remove(it) }
         File(stagingDir, record.stagingName).delete()
-        saveFailure(record, message)
+        write(records().map {
+            if (it.downloadId == record.downloadId) it.copy(failure = message, systemDownloadId = null, missingChecks = 0) else it
+        })
+        startWaiting()
     }
 
     private fun saveFailure(record: DownloadRecord, message: String) {
         write(records().map { if (it.downloadId == record.downloadId) it.copy(failure = message) else it })
+        startWaiting()
     }
 
     private fun records(): List<DownloadRecord> {
