@@ -121,6 +121,44 @@ class LibraryStore(private val context: Context) {
         true
     }
 
+    fun externalSubtitleFile(videoId: String): File? {
+        require(videoId.matches(Regex("[A-Za-z0-9-]+")))
+        val directory = File(context.filesDir, "subtitles")
+        return listOf("vtt", "srt").map { File(directory, "$videoId.$it") }.firstOrNull { it.isFile }
+    }
+
+    /** Copies a user-selected SRT/VTT into app-private storage so playback survives URI revocation. */
+    fun importExternalSubtitle(videoId: String, uri: Uri): File {
+        require(videoId.matches(Regex("[A-Za-z0-9-]+")))
+        val display = displayName(uri).lowercase()
+        val extension = display.substringAfterLast('.', "")
+        if (extension != "srt" && extension != "vtt") {
+            throw IOException("Choose a SubRip (.srt) or WebVTT (.vtt) subtitle.")
+        }
+        val directory = File(context.filesDir, "subtitles")
+        if (!directory.exists() && !directory.mkdirs()) throw IOException("Could not save subtitles.")
+        val destination = File(directory, "$videoId.$extension")
+        val pending = File(directory, "$videoId.$extension.part")
+        try {
+            val input = context.contentResolver.openInputStream(uri)
+                ?: throw IOException("The selected subtitle cannot be opened.")
+            input.use { source -> pending.outputStream().use { target -> source.copyTo(target) } }
+            if (pending.length() == 0L) throw IOException("The selected subtitle is empty.")
+            if (destination.exists() && !destination.delete()) throw IOException("Could not replace the previous subtitle.")
+            if (!pending.renameTo(destination)) throw IOException("Could not save the selected subtitle.")
+            listOf("vtt", "srt").filter { it != extension }.forEach { File(directory, "$videoId.$it").delete() }
+            return destination
+        } finally {
+            pending.delete()
+        }
+    }
+
+    fun removeExternalSubtitle(videoId: String) {
+        require(videoId.matches(Regex("[A-Za-z0-9-]+")))
+        val directory = File(context.filesDir, "subtitles")
+        listOf("vtt", "srt").forEach { File(directory, "$videoId.$it").delete() }
+    }
+
     fun find(id: String): StoredVideo? = synchronized(indexLock) {
         readIndex().firstOrNull { it.id == id }
     }
