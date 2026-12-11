@@ -53,8 +53,6 @@ class DownloadPipelineInstrumentedTest {
                 }
                 val recoveredManager = DownloadQueue(app, store)
                 assertTrue("Queue metadata should survive a new manager instance", recoveredManager.snapshots().any { it.record.downloadId == queueKey })
-                val initial = manager.snapshots().first { it.record.downloadId == queueKey }
-                val systemId = initial.record.systemDownloadId!!
                 assertTrue("Completed MP4 should be published without opening the app", eventually(45_000) {
                     val snapshot = manager.snapshots().firstOrNull { it.record.downloadId == queueKey }
                     if (snapshot?.state == DownloadState.FAILED) {
