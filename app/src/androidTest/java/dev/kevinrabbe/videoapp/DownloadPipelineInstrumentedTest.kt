@@ -37,8 +37,11 @@ class DownloadPipelineInstrumentedTest {
             val queueKey = manager.enqueue(server.url("test.mp4"), "Loopback test MP4", wifiOnly = false)
             var videoId: String? = null
             try {
+                assertTrue("Download should be submitted when a queue slot is available: ${manager.snapshots().first { it.record.downloadId == queueKey }}", eventually(10_000) {
+                    manager.snapshots().firstOrNull { it.record.downloadId == queueKey }?.record?.systemDownloadId != null
+                })
                 val initial = manager.snapshots().first { it.record.downloadId == queueKey }
-                val systemId = initial.record.systemDownloadId!!
+                val systemId = requireNotNull(initial.record.systemDownloadId)
                 val savedVideoId = "download-$systemId"
                 videoId = savedVideoId
                 assertTrue(
