@@ -10,6 +10,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.Closeable
@@ -27,6 +29,25 @@ import java.util.concurrent.CountDownLatch
 class DownloadPipelineInstrumentedTest {
     private val app: Context = ApplicationProvider.getApplicationContext()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    @Before
+    fun clearPersistedQueueBeforeTest() {
+        clearPersistedQueue()
+        app.getSharedPreferences("download_preferences", Context.MODE_PRIVATE)
+            .edit().remove("max_concurrent").commit()
+    }
+
+    @After
+    fun clearPersistedQueueAfterTest() {
+        clearPersistedQueue()
+        app.getSharedPreferences("download_preferences", Context.MODE_PRIVATE)
+            .edit().remove("max_concurrent").commit()
+    }
+
+    private fun clearPersistedQueue() {
+        val manager = DownloadQueue(app, LibraryStore(app))
+        manager.snapshots().map { it.record.downloadId }.forEach(manager::cancel)
+    }
 
     @Test
     fun actualMp4DownloadIsIndexedAndStaysOffline() {
@@ -118,6 +139,7 @@ class DownloadPipelineInstrumentedTest {
                 }
             } finally {
                 manager.cancel(queueKey)
+                manager.cancel(nextKey)
             }
         }
     }
