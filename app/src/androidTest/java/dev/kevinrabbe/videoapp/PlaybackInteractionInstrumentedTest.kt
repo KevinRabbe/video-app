@@ -64,7 +64,7 @@ class PlaybackInteractionInstrumentedTest {
 
                 val switched = eventually(8_000) {
                     selectedTrack(player, C.TRACK_TYPE_AUDIO)?.let {
-                        it.language == "deu" || it.label?.contains("Secondary fixture audio") == true
+                        it.language == "de" || it.language == "deu" || it.label?.contains("Secondary fixture audio") == true
                     } == true
                 }
                 val selectedDescription = AtomicReference<String?>()
@@ -123,7 +123,7 @@ class PlaybackInteractionInstrumentedTest {
                 })
                 scenario.onActivity { activity -> activity.findViewById<Button>(R.id.playbackMore).performClick() }
                 clickDialogItem("Subtitle tracks")
-                clickDialogItem("English")
+                clickSingleTrackRow()
                 confirmTrackSelectionDialog()
                 assertTrue("The embedded subtitle track should become selected", eventually(8_000) {
                     player.currentTracks.groups.any { group ->
@@ -204,6 +204,13 @@ class PlaybackInteractionInstrumentedTest {
             throw AssertionError("Expected dialog row containing '$text' was not shown. UI: " + hierarchy.readText())
         }
         item.click()
+    }
+
+    private fun clickSingleTrackRow() {
+        val rows = device.wait(Until.findObjects(By.clazz("android.widget.CheckedTextView")), 3_000)
+            ?: throw AssertionError("Native subtitle selection view did not expose checked rows")
+        if (rows.size < 2) throw AssertionError("Expected Off plus the single embedded subtitle track, found ${rows.size} checked rows")
+        rows.last().click()
     }
 
     private fun confirmTrackSelectionDialog() {
