@@ -22,4 +22,10 @@ class DownloadQueuePolicyTest {
         assertFalse(DownloadQueuePolicy.hasEnoughFreeSpace(threshold - 1))
         assertTrue(DownloadQueuePolicy.hasEnoughFreeSpace(threshold))
     }
+
+    @Test fun explicitNullMeansWaitingButMissingFieldMigratesLegacyId() {
+        assertEquals(-8L, DownloadQueueRecordMigration.systemId(false, true, -8L, 0L))
+        assertEquals(null, DownloadQueueRecordMigration.systemId(true, true, -8L, 0L))
+        assertEquals(42L, DownloadQueueRecordMigration.systemId(true, false, -8L, 42L))
+    }
 }

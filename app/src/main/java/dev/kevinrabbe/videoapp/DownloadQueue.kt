@@ -46,6 +46,15 @@ object DownloadQueuePolicy {
     fun hasEnoughFreeSpace(availableBytes: Long): Boolean = availableBytes >= 16L * 1024L * 1024L
 }
 
+/** Distinguishes a new queue item's explicit JSON null from an old record missing the field. */
+object DownloadQueueRecordMigration {
+    fun systemId(hasField: Boolean, isNull: Boolean, legacyId: Long, storedId: Long): Long? = when {
+        !hasField -> legacyId
+        isNull -> null
+        else -> storedId
+    }
+}
+
 /** Uses Android's persistent DownloadManager queue; partial files never enter the library. */
 class DownloadQueue(context: Context, private val library: LibraryStore) {
     private val appContext = context.applicationContext
@@ -337,7 +346,10 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
                 item.getLong("downloadId"), item.getString("url"), item.getString("title"),
                 item.getString("stagingName"), item.optString("failure").takeIf { it.isNotBlank() },
                 item.optBoolean("wifiOnly", false),
-                if (item.has("systemDownloadId") && !item.isNull("systemDownloadId")) item.getLong("systemDownloadId") else item.optLong("downloadId"),
+                DownloadQueueRecordMigration.systemId(
+                    item.has("systemDownloadId"), item.isNull("systemDownloadId"),
+                    item.getLong("downloadId"), item.optLong("systemDownloadId", item.getLong("downloadId"))
+                ),
                 item.optLong("order", index.toLong()),
                 item.optInt("missingChecks", 0)
             )
