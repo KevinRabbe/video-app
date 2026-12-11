@@ -59,7 +59,7 @@ class PlaybackInteractionInstrumentedTest {
                     activity.findViewById<Button>(R.id.playbackMore).performClick()
                 }
                 clickDialogItem("Audio tracks")
-                clickDialogItem("Secondary fixture audio")
+                clickDialogItem("German")
                 confirmTrackSelectionDialog()
 
                 assertTrue("The Audio tracks dialog should switch to the second track", eventually(8_000) {
@@ -115,7 +115,7 @@ class PlaybackInteractionInstrumentedTest {
                 })
                 scenario.onActivity { activity -> activity.findViewById<Button>(R.id.playbackMore).performClick() }
                 clickDialogItem("Subtitle tracks")
-                clickDialogItem("Embedded fixture subtitles")
+                clickDialogItem("English")
                 confirmTrackSelectionDialog()
                 assertTrue("The embedded subtitle track should become selected", eventually(8_000) {
                     player.currentTracks.groups.any { group ->
