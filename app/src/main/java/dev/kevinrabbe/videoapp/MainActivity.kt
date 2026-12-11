@@ -115,8 +115,12 @@ class MainActivity : ComponentActivity() {
         imports.execute {
             val result = runCatching {
                 val source = store.fileFor(video)
-                contentResolver.openOutputStream(uri, "wt")?.use { output -> VideoExporter.copy(source, output) }
-                    ?: error("The selected location could not be opened.")
+                VideoExporter.export(
+                    source,
+                    { contentResolver.openOutputStream(uri, "wt") }
+                ) {
+                    DocumentsContract.deleteDocument(contentResolver, uri)
+                } ?: error("The selected location could not be opened.")
             }
             if (result.isFailure) runCatching { DocumentsContract.deleteDocument(contentResolver, uri) }
             runOnUiThread {
