@@ -18,8 +18,15 @@ data class StoredVideo(
     val sizeBytes: Long,
     val positionMs: Long,
     val durationMs: Long,
-    val sourceUrlHash: String? = null
+    val sourceUrlHash: String? = null,
+    val seriesId: String? = null,
+    val seasonNumber: Int? = null,
+    val episodeNumber: Int? = null,
+    val watched: Boolean? = null,
+    val addedAtMs: Long = System.currentTimeMillis()
 )
+
+data class SeriesGroup(val id: String, val name: String)
 
 /** Display labels are metadata only; never use them as paths. */
 object VideoTitlePolicy {
@@ -34,6 +41,7 @@ object VideoTitlePolicy {
 class LibraryStore(private val context: Context) {
     private val videoDir = File(context.filesDir, "videos").apply { mkdirs() }
     private val index = AtomicFile(File(context.filesDir, "library.json"))
+    private val seriesIndex = AtomicFile(File(context.filesDir, "series.json"))
 
     companion object {
         // PlaybackActivity and MainActivity have different LibraryStore instances.
@@ -42,6 +50,76 @@ class LibraryStore(private val context: Context) {
     }
 
     fun all(): List<StoredVideo> = synchronized(indexLock) { readIndex() }
+
+    fun allSeries(): List<SeriesGroup> = synchronized(indexLock) { readSeries() }
+
+    fun createSeries(proposedName: String): SeriesGroup {
+        val name = VideoTitlePolicy.normalize(proposedName)
+        return synchronized(indexLock) {
+            val groups = readSeries()
+            if (groups.any { it.name.equals(name, ignoreCase = true) }) {
+                throw IOException("A series with that name already exists.")
+            }
+            val group = SeriesGroup(UUID.randomUUID().toString(), name)
+            writeSeries(groups + group)
+            group
+        }
+    }
+
+    fun renameSeries(id: String, proposedName: String): Boolean {
+        val name = VideoTitlePolicy.normalize(proposedName)
+        return synchronized(indexLock) {
+            val groups = readSeries()
+            if (groups.none { it.id == id }) return@synchronized false
+            if (groups.any { it.id != id && it.name.equals(name, ignoreCase = true) }) {
+                throw IOException("A series with that name already exists.")
+            }
+            writeSeries(groups.map { if (it.id == id) it.copy(name = name) else it })
+            true
+        }
+    }
+
+    /** Removing a group only unassigns its videos; it never deletes their media files. */
+    fun removeSeries(id: String): Boolean = synchronized(indexLock) {
+        val groups = readSeries()
+        if (groups.none { it.id == id }) return@synchronized false
+        writeSeries(groups.filterNot { it.id == id })
+        val videos = readIndex()
+        if (videos.any { it.seriesId == id }) {
+            writeIndex(videos.map { if (it.seriesId == id) it.copy(seriesId = null) else it })
+        }
+        true
+    }
+
+    fun assignSeries(videoId: String, seriesId: String?): Boolean = synchronized(indexLock) {
+        if (seriesId != null && readSeries().none { it.id == seriesId }) {
+            throw IOException("That series no longer exists.")
+        }
+        val videos = readIndex()
+        if (videos.none { it.id == videoId }) return@synchronized false
+        writeIndex(videos.map { if (it.id == videoId) it.copy(seriesId = seriesId) else it })
+        true
+    }
+
+    fun saveEpisodeMetadata(videoId: String, season: Int?, episode: Int?): Boolean {
+        require(season == null || season in 1..999) { "Season number must be between 1 and 999." }
+        require(episode == null || episode in 1..9999) { "Episode number must be between 1 and 9999." }
+        return synchronized(indexLock) {
+            val videos = readIndex()
+            if (videos.none { it.id == videoId }) return@synchronized false
+            writeIndex(videos.map {
+                if (it.id == videoId) it.copy(seasonNumber = season, episodeNumber = episode) else it
+            })
+            true
+        }
+    }
+
+    fun setWatched(videoId: String, watched: Boolean): Boolean = synchronized(indexLock) {
+        val videos = readIndex()
+        if (videos.none { it.id == videoId }) return@synchronized false
+        writeIndex(videos.map { if (it.id == videoId) it.copy(watched = watched) else it })
+        true
+    }
 
     fun find(id: String): StoredVideo? = synchronized(indexLock) {
         readIndex().firstOrNull { it.id == id }
@@ -182,7 +260,12 @@ class LibraryStore(private val context: Context) {
                 sizeBytes = item.getLong("sizeBytes"),
                 positionMs = item.optLong("positionMs", 0L),
                 durationMs = item.optLong("durationMs", 0L),
-                sourceUrlHash = item.opt("sourceUrlHash") as? String
+                sourceUrlHash = item.opt("sourceUrlHash") as? String,
+                seriesId = item.opt("seriesId") as? String,
+                seasonNumber = item.optInt("seasonNumber").takeIf { item.has("seasonNumber") && !item.isNull("seasonNumber") },
+                episodeNumber = item.optInt("episodeNumber").takeIf { item.has("episodeNumber") && !item.isNull("episodeNumber") },
+                watched = item.opt("watched") as? Boolean,
+                addedAtMs = item.optLong("addedAtMs", 0L)
             )
         }
     }
@@ -198,6 +281,11 @@ class LibraryStore(private val context: Context) {
                 put("positionMs", item.positionMs)
                 put("durationMs", item.durationMs)
                 put("sourceUrlHash", item.sourceUrlHash)
+                put("seriesId", item.seriesId)
+                put("seasonNumber", item.seasonNumber)
+                put("episodeNumber", item.episodeNumber)
+                put("watched", item.watched)
+                put("addedAtMs", item.addedAtMs)
             })
         }
         val contents = JSONObject().put("videos", videos).toString().toByteArray(Charsets.UTF_8)
@@ -207,6 +295,33 @@ class LibraryStore(private val context: Context) {
             index.finishWrite(stream)
         } catch (error: Exception) {
             index.failWrite(stream)
+            throw error
+        }
+    }
+
+    private fun readSeries(): List<SeriesGroup> {
+        val json = try {
+            seriesIndex.openRead().use { input -> JSONObject(input.reader(Charsets.UTF_8).readText()) }
+        } catch (_: java.io.FileNotFoundException) {
+            return emptyList()
+        }
+        val groups = json.getJSONArray("series")
+        return (0 until groups.length()).map { position ->
+            val item = groups.getJSONObject(position)
+            SeriesGroup(item.getString("id"), item.getString("name"))
+        }
+    }
+
+    private fun writeSeries(groups: List<SeriesGroup>) {
+        val rows = JSONArray()
+        groups.forEach { group -> rows.put(JSONObject().put("id", group.id).put("name", group.name)) }
+        val bytes = JSONObject().put("series", rows).toString().toByteArray(Charsets.UTF_8)
+        val stream = seriesIndex.startWrite()
+        try {
+            stream.write(bytes)
+            seriesIndex.finishWrite(stream)
+        } catch (error: Exception) {
+            seriesIndex.failWrite(stream)
             throw error
         }
     }

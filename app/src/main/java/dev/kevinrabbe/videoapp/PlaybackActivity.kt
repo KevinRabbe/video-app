@@ -81,9 +81,13 @@ class PlaybackActivity : ComponentActivity() {
         exo.setMediaItem(MediaItem.fromUri(Uri.fromFile(store.fileFor(item))))
         exo.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) persistPosition()
+                if (playbackState == Player.STATE_ENDED) {
+                    persistPosition()
+                    videoId?.let { store.setWatched(it, true) }
+                }
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) videoId?.let { store.setWatched(it, null) }
                 updatePictureInPictureSettings()
             }
             override fun onVideoSizeChanged(videoSize: VideoSize) {

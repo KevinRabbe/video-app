@@ -55,6 +55,41 @@
         android:text="@string/save_offline" />
 
     <Button
+        android:id="@+id/createSeries"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Create series" />
+
+    <EditText
+        android:id="@+id/searchLibrary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:autofillHints=""
+        android:hint="Search videos and series"
+        android:inputType="text"
+        android:maxLines="1" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/libraryFilter"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Filter: All" />
+
+        <Button
+            android:id="@+id/librarySort"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Sort: Newest" />
+    </LinearLayout>
+
+    <Button
         android:id="@+id/videoSources"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

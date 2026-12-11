@@ -1,17 +1,23 @@
 package dev.kevinrabbe.videoapp
 
 import android.content.Intent
+import android.graphics.Color
 import android.provider.DocumentsContract
 import android.app.AlertDialog
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.format.DateUtils
+import android.text.InputType
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.View
+import android.view.Gravity
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ImageView
 import android.widget.ArrayAdapter
 import android.widget.ListView
 import android.widget.PopupMenu
@@ -52,7 +58,18 @@ class MainActivity : ComponentActivity() {
     private lateinit var videoSourcesButton: Button
     private lateinit var queueSettingsButton: Button
     private lateinit var storageSummary: TextView
+    private lateinit var createSeriesButton: Button
+    private lateinit var searchLibrary: EditText
+    private lateinit var libraryFilterButton: Button
+    private lateinit var librarySortButton: Button
     private var videoBeingExported: StoredVideo? = null
+    private var libraryVideos: List<StoredVideo> = emptyList()
+    private var librarySeries: List<SeriesGroup> = emptyList()
+    private var libraryQuery = ""
+    private var libraryFilter = LibraryFilter.ALL
+    private var librarySort = LibrarySort.NEWEST
+    private var libraryRenderGeneration = 0L
+    private val thumbnails by lazy { VideoThumbnailCache(applicationContext) }
     private val downloadPrefs by lazy { getSharedPreferences("download_settings", MODE_PRIVATE) }
     private val pageResolver by lazy { MediaPageResolver() }
     private val refreshDownloads = object : Runnable {
@@ -129,6 +146,21 @@ class MainActivity : ComponentActivity() {
         videoSourcesButton = findViewById(R.id.videoSources)
         queueSettingsButton = findViewById(R.id.queueSettings)
         storageSummary = findViewById(R.id.storageSummary)
+        createSeriesButton = findViewById(R.id.createSeries)
+        searchLibrary = findViewById(R.id.searchLibrary)
+        libraryFilterButton = findViewById(R.id.libraryFilter)
+        librarySortButton = findViewById(R.id.librarySort)
+        createSeriesButton.setOnClickListener { promptSeriesName(null) }
+        searchLibrary.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                libraryQuery = s?.toString().orEmpty()
+                renderLibrary(libraryVideos, librarySeries)
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        libraryFilterButton.setOnClickListener { chooseLibraryFilter() }
+        librarySortButton.setOnClickListener { chooseLibrarySort() }
         queueSettingsButton.setOnClickListener { chooseConcurrency() }
         importButton.setOnClickListener { selectVideo.launch(arrayOf("video/*")) }
         saveUrlButton.setOnClickListener { startDownload() }
@@ -465,48 +497,120 @@ class MainActivity : ComponentActivity() {
         if (isFinishing || isDestroyed || !::list.isInitialized) return
         val generation = ++libraryRequestGeneration
         imports.execute {
-            val result = runCatching { store.all() }
+            val result = runCatching { store.all() to store.allSeries() }
             runOnUiThread {
                 if (isFinishing || isDestroyed || generation != libraryRequestGeneration) {
                     return@runOnUiThread
                 }
-                result.onSuccess { renderLibrary(it) }
+                result.onSuccess { (videos, groups) -> renderLibrary(videos, groups) }
                     .onFailure { status.text = "Could not read the library: " + it.message }
             }
         }
     }
 
-    private fun renderLibrary(videos: List<StoredVideo>) {
+    private fun renderLibrary(videos: List<StoredVideo>, groups: List<SeriesGroup> = librarySeries) {
+        libraryVideos = videos
+        librarySeries = groups
+        val renderGeneration = ++libraryRenderGeneration
         list.removeAllViews()
         lastRenderedVideoIds = videos.map { it.id }.toSet()
-        if (videos.isEmpty()) {
+        val visible = LibraryViewPolicy.filterAndSort(videos, groups, libraryQuery, libraryFilter, librarySort)
+        if (visible.isEmpty()) {
             list.addView(TextView(this).apply {
-                text = getString(R.string.empty_library)
+                text = if (videos.isEmpty()) getString(R.string.empty_library) else "No videos match these filters."
                 textSize = 16f
                 setPadding(0, 20, 0, 20)
             })
             return
         }
-        videos.asReversed().forEach { video ->
+        val continued = if (libraryFilter == LibraryFilter.ALL) {
+            visible.filter { LibraryViewPolicy.state(it) == VideoWatchState.IN_PROGRESS }
+        } else emptyList()
+        if (continued.isNotEmpty()) {
+            addLibraryHeading("Continue Watching")
+            continued.forEach { addVideoRow(it, renderGeneration) }
+        }
+        val remaining = visible.filterNot { video -> continued.any { it.id == video.id } }
+        val bySeries = remaining.filter { item -> groups.any { it.id == item.seriesId } }
+            .groupBy { it.seriesId }
+        groups.sortedBy { it.name.lowercase() }.forEach { group ->
+            val episodes = bySeries[group.id].orEmpty()
+            if (episodes.isNotEmpty()) {
+                addSeriesHeading(group)
+                episodes.forEach { addVideoRow(it, renderGeneration) }
+            }
+        }
+        val ungrouped = remaining.filter { item -> groups.none { it.id == item.seriesId } }
+        if (ungrouped.isNotEmpty()) {
+            addLibraryHeading("Videos")
+            ungrouped.forEach { addVideoRow(it, renderGeneration) }
+        }
+    }
+
+    private fun addLibraryHeading(title: String) {
+        list.addView(TextView(this).apply {
+            text = title
+            textSize = 19f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, 18, 0, 8)
+        })
+    }
+
+    private fun addSeriesHeading(group: SeriesGroup) {
+        val heading = Button(this).apply {
+            text = group.name + "  ⋮"
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setOnClickListener { showSeriesActions(group) }
+        }
+        list.addView(heading)
+    }
+
+    private fun addVideoRow(video: StoredVideo, renderGeneration: Long) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(0, 14, 0, 14)
             }
-            row.addView(TextView(this).apply {
+            val content = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val thumbnail = ImageView(this).apply {
+                tag = video.id
+                setBackgroundColor(Color.rgb(38, 42, 48))
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                contentDescription = "Thumbnail for ${video.name}"
+                layoutParams = LinearLayout.LayoutParams(dp(112), dp(64)).apply { marginEnd = dp(12) }
+            }
+            content.addView(thumbnail)
+            val textColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            textColumn.addView(TextView(this).apply {
                 text = video.name
                 textSize = 17f
                 maxLines = 2
             })
             val resume = PlaybackCheckpoint.resumeAt(video.positionMs, video.durationMs)
-            val detail = when {
-                video.positionMs > 0L && video.durationMs > 0L && resume == 0L -> "Watched"
-                resume > 0L -> "Resume at " + DateUtils.formatElapsedTime(resume / 1000)
-                else -> "Not started"
+            val detail = when (LibraryViewPolicy.state(video)) {
+                VideoWatchState.WATCHED -> "Watched"
+                VideoWatchState.IN_PROGRESS -> if (resume > 0L) "In progress · resume at " + DateUtils.formatElapsedTime(resume / 1000) else "In progress"
+                VideoWatchState.UNWATCHED -> "Unwatched"
             }
-            row.addView(TextView(this).apply {
-                text = detail + " · " + readableSize(video.sizeBytes)
+            val episode = if (video.seasonNumber != null || video.episodeNumber != null) {
+                " · " + listOfNotNull(video.seasonNumber?.let { "S%02d".format(it) }, video.episodeNumber?.let { "E%02d".format(it) }).joinToString("")
+            } else ""
+            textColumn.addView(TextView(this).apply {
+                text = detail + episode + " · " + readableSize(video.sizeBytes)
                 setPadding(0, 4, 0, 4)
             })
+            content.addView(textColumn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(content)
+            imports.execute {
+                val bitmap = runCatching { thumbnails.thumbnailFor(video, store) }.getOrNull()
+                if (bitmap != null) runOnUiThread {
+                    if (!isFinishing && !isDestroyed && renderGeneration == libraryRenderGeneration && thumbnail.tag == video.id) {
+                        thumbnail.setImageBitmap(bitmap)
+                    } else bitmap.recycle()
+                }
+            }
             val buttons = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
             }
@@ -529,6 +633,23 @@ class MainActivity : ComponentActivity() {
                             confirmDelete(video)
                             true
                         }
+                        menu.add("Assign to series…").setOnMenuItemClickListener {
+                            chooseSeriesForVideo(video)
+                            true
+                        }
+                        menu.add("Edit season/episode…").setOnMenuItemClickListener {
+                            editEpisodeMetadata(video)
+                            true
+                        }
+                        menu.add(if (LibraryViewPolicy.state(video) == VideoWatchState.WATCHED) "Mark unwatched" else "Mark watched")
+                            .setOnMenuItemClickListener {
+                                imports.execute { store.setWatched(video.id, LibraryViewPolicy.state(video) != VideoWatchState.WATCHED); runOnUiThread { refresh() } }
+                                true
+                            }
+                        if (video.seriesId != null) menu.add("Remove from series").setOnMenuItemClickListener {
+                            imports.execute { store.assignSeries(video.id, null); runOnUiThread { refresh() } }
+                            true
+                        }
                         menu.add("Export video…").setOnMenuItemClickListener {
                             val extension = video.fileName.substringAfterLast('.', "mp4")
                             videoBeingExported = video
@@ -547,6 +668,168 @@ class MainActivity : ComponentActivity() {
                 )
             })
             list.addView(row)
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun chooseLibraryFilter() {
+        val options = arrayOf("All videos", "Unwatched", "In progress", "Watched")
+        AlertDialog.Builder(this).setTitle("Filter library")
+            .setSingleChoiceItems(options, libraryFilter.ordinal) { dialog, which ->
+                libraryFilter = LibraryFilter.values()[which]
+                libraryFilterButton.text = "Filter: " + options[which]
+                dialog.dismiss()
+                renderLibrary(libraryVideos, librarySeries)
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun chooseLibrarySort() {
+        val options = arrayOf("Newest first", "Title", "File size", "Series episode order")
+        AlertDialog.Builder(this).setTitle("Sort library")
+            .setSingleChoiceItems(options, librarySort.ordinal) { dialog, which ->
+                librarySort = LibrarySort.values()[which]
+                librarySortButton.text = "Sort: " + options[which]
+                dialog.dismiss()
+                renderLibrary(libraryVideos, librarySeries)
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun promptSeriesName(initial: String?, onCreated: ((SeriesGroup) -> Unit)? = null) {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setSingleLine(true)
+            setText(initial.orEmpty())
+            hint = "Series name"
+        }
+        AlertDialog.Builder(this).setTitle(if (initial == null) "Create series" else "Create series for video")
+            .setView(input).setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                val enteredName = input.text.toString()
+                imports.execute {
+                    val result = runCatching { store.createSeries(enteredName) }
+                    runOnUiThread {
+                        result.onSuccess { group ->
+                            if (onCreated != null) onCreated(group)
+                            else status.text = "Series created: ${group.name}"
+                        }.onFailure { status.text = "Could not create series: ${it.message}" }
+                        refresh()
+                    }
+                }
+            }.show()
+    }
+
+    private fun chooseSeriesForVideo(video: StoredVideo) {
+        val groups = librarySeries
+        val options = listOf("No series") + groups.map { it.name } + "Create new series…"
+        AlertDialog.Builder(this).setTitle("Organize ${video.name}")
+            .setItems(options.toTypedArray()) { _, which ->
+                when {
+                    which == 0 -> updateVideoSeries(video.id, null)
+                    which == options.lastIndex -> {
+                        val suggestion = EpisodeMetadataSuggester.suggest(video.name)?.seriesName
+                        val input = EditText(this).apply { setSingleLine(true); setText(suggestion.orEmpty()); hint = "Series name" }
+                        AlertDialog.Builder(this).setTitle("Create series")
+                            .setView(input).setNegativeButton("Cancel", null)
+                            .setPositiveButton("Create and assign") { _, _ ->
+                                imports.execute {
+                                    val name = input.text.toString()
+                                    val result = runCatching {
+                                        val existing = store.allSeries().firstOrNull { it.name.equals(name.trim(), true) }
+                                        existing ?: store.createSeries(name)
+                                    }
+                                    result.onSuccess { group -> store.assignSeries(video.id, group.id) }
+                                    runOnUiThread {
+                                        result.onSuccess { status.text = "Added to ${it.name}." }
+                                            .onFailure { status.text = "Could not assign series: ${it.message}" }
+                                        refresh()
+                                    }
+                                }
+                            }.show()
+                    }
+                    else -> updateVideoSeries(video.id, groups[which - 1].id)
+                }
+            }.show()
+    }
+
+    private fun updateVideoSeries(videoId: String, seriesId: String?) {
+        imports.execute {
+            val result = runCatching { store.assignSeries(videoId, seriesId) }
+            runOnUiThread {
+                result.onSuccess { status.text = "Series assignment saved." }
+                    .onFailure { status.text = "Could not update series: ${it.message}" }
+                refresh()
+            }
+        }
+    }
+
+    private fun editEpisodeMetadata(video: StoredVideo) {
+        val suggestion = EpisodeMetadataSuggester.suggest(video.name)
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        val season = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setSingleLine(true)
+            hint = "Season"
+            setText((video.seasonNumber ?: suggestion?.seasonNumber)?.toString().orEmpty())
+        }
+        val episode = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setSingleLine(true)
+            hint = "Episode"
+            setText((video.episodeNumber ?: suggestion?.episodeNumber)?.toString().orEmpty())
+        }
+        fields.addView(season, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        fields.addView(episode, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        AlertDialog.Builder(this).setTitle("Episode details")
+            .setMessage(suggestion?.let { "Filename suggestion: ${it.seriesName}" } ?: "Enter optional season and episode numbers.")
+            .setView(fields).setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                imports.execute {
+                    val result = runCatching {
+                        store.saveEpisodeMetadata(video.id, season.text.toString().toIntOrNull(), episode.text.toString().toIntOrNull())
+                    }
+                    runOnUiThread {
+                        result.onSuccess { status.text = "Episode details saved." }
+                            .onFailure { status.text = "Could not save episode details: ${it.message}" }
+                        refresh()
+                    }
+                }
+            }.show()
+    }
+
+    private fun showSeriesActions(group: SeriesGroup) {
+        PopupMenu(this, list).apply {
+            menu.add("Rename series").setOnMenuItemClickListener {
+                val input = EditText(this@MainActivity).apply { setSingleLine(true); setText(group.name) }
+                AlertDialog.Builder(this@MainActivity).setTitle("Rename series")
+                    .setView(input).setNegativeButton("Cancel", null)
+                    .setPositiveButton("Save") { _, _ -> imports.execute {
+                        val result = runCatching { store.renameSeries(group.id, input.text.toString()) }
+                        runOnUiThread {
+                            result.onSuccess { status.text = "Series renamed." }
+                                .onFailure { status.text = "Could not rename series: ${it.message}" }
+                            refresh()
+                        }
+                    } }.show()
+                true
+            }
+            menu.add("Remove series group…").setOnMenuItemClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setMessage("Remove ${group.name} from the library? Its videos will stay saved and become ungrouped.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Remove series") { _, _ -> imports.execute {
+                        val result = runCatching { store.removeSeries(group.id) }
+                        runOnUiThread {
+                            result.onSuccess { status.text = "Series removed. Its videos are still saved." }
+                                .onFailure { status.text = "Could not remove series: ${it.message}" }
+                            refresh()
+                        }
+                    } }.show()
+                true
+            }
+            show()
         }
     }
 
