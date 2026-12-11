@@ -54,6 +54,42 @@ class LibraryOrganizationInstrumentedTest {
     }
 
     @Test
+    fun watchedCleanupRespectsRetentionAndPerVideoProtection() {
+        val store = LibraryStore(app)
+        val now = System.currentTimeMillis()
+        val expiredId = "download-${now}1"
+        val protectedId = "download-${now}2"
+        val recentId = "download-${now}3"
+        val ids = listOf(expiredId, protectedId, recentId)
+        try {
+            ids.forEachIndexed { index, id ->
+                val staged = File(app.getExternalFilesDir("download-staging"), "$id.part")
+                instrumentation.context.assets.open("smoke.mp4").use { input ->
+                    staged.outputStream().use { output -> input.copyTo(output) }
+                }
+                store.importDownloadedFile(id, staged, "Cleanup fixture $index", "mp4")
+            }
+            val eightDaysAgo = now - 8L * 24 * 60 * 60 * 1000
+            store.setWatched(expiredId, true, eightDaysAgo)
+            store.setWatched(protectedId, true, eightDaysAgo)
+            store.setCleanupProtection(protectedId, true)
+            store.setWatched(recentId, true, now - 24L * 60 * 60 * 1000)
+
+            assertEquals(1, store.removeWatchedOlderThan(days = 7, nowMs = now))
+            assertEquals(null, store.find(expiredId))
+            assertNotNull(store.find(protectedId))
+            assertNotNull(store.find(recentId))
+            assertTrue(store.fileFor(store.find(protectedId)!!).isFile)
+            assertTrue(store.fileFor(store.find(recentId)!!).isFile)
+        } finally {
+            ids.forEach { id ->
+                runCatching { store.remove(id) }
+                File(app.getExternalFilesDir("download-staging"), "$id.part").delete()
+            }
+        }
+    }
+
+    @Test
     fun videoThumbnailIsGeneratedFromTheLocalFile() {
         val store = LibraryStore(app)
         val id = "download-${System.currentTimeMillis()}"
