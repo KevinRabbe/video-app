@@ -14,7 +14,7 @@ An **offline-first personal Android video library**, written in Kotlin with Medi
 - Manual landscape button, rename/delete, watched/resumable labels, newest-first display.
 - Saved local video files are not treated as temporary cache. They remain until explicit deletion, clearing app data or uninstall.
 
-**Source verification:** Internet Archive page sharing, title and quality selection, download, combined audio/video, offline playback with no validated network, resume, and PiP passed in [Android emulator run #12](https://github.com/KevinRabbe/video-app/actions/runs/48701786114). PeerTube has parser tests but still needs a live-instance end-to-end check. Physical-phone behavior is unverified.
+**Source verification:** Internet Archive page sharing, title and quality selection, download, combined audio/video, offline playback with no validated network, resume, and PiP passed in [Android emulator run #14](https://github.com/KevinRabbe/video-app/actions/runs/48704490695). PeerTube has parser tests but still needs a live-instance end-to-end check. Physical-phone behavior is unverified.
 
 **Not implemented:** YouTube, AniWorld and SerienStream page extraction. Their page links remain unsupported; use official offline features where available. The ten-entry source view shows which page adapters are implemented or still under evaluation. No DRM/access bypass exists.
 
