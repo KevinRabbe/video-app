@@ -22,7 +22,10 @@ data class DownloadRecord(
     // Queue identity stays stable while a waiting item is promoted to Android DownloadManager.
     val systemDownloadId: Long? = downloadId,
     val order: Long = 0L,
-    val missingChecks: Int = 0
+    val missingChecks: Int = 0,
+    val seriesId: String? = null,
+    val seasonNumber: Int? = null,
+    val episodeNumber: Int? = null
 )
 
 data class DownloadSnapshot(
@@ -72,7 +75,16 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
     }
 
     @Synchronized
-    fun enqueue(url: String, title: String = DownloadFilePolicy.title(url), wifiOnly: Boolean = true): Long {
+    fun enqueue(
+        url: String,
+        title: String = DownloadFilePolicy.title(url),
+        wifiOnly: Boolean = true,
+        seriesId: String? = null,
+        seasonNumber: Int? = null,
+        episodeNumber: Int? = null
+    ): Long {
+        require(seasonNumber == null || seasonNumber in 1..999)
+        require(episodeNumber == null || episodeNumber in 1..9999)
         synchronized(indexLock) {
             val available = StatFs(stagingDir.absolutePath).availableBytes
             if (!DownloadQueuePolicy.hasEnoughFreeSpace(available)) throw IOException("Free at least 16 MB of space before downloading")
@@ -87,7 +99,8 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
             val key = nextQueueKey(current)
             val record = DownloadRecord(
                 key, url, title, stagingName, wifiOnly = wifiOnly,
-                systemDownloadId = null, order = (current.maxOfOrNull { it.order } ?: -1L) + 1L
+                systemDownloadId = null, order = (current.maxOfOrNull { it.order } ?: -1L) + 1L,
+                seriesId = seriesId, seasonNumber = seasonNumber, episodeNumber = episodeNumber
             )
             write(current + record)
             try {
@@ -266,7 +279,10 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
                 }
                 val extension = actualExtension
                 try {
-                    library.importDownloadedFile(id, source, record.title, extension, record.url)
+                    library.importDownloadedFile(
+                        id, source, record.title, extension, record.url,
+                        record.seriesId, record.seasonNumber, record.episodeNumber
+                    )
                 } catch (error: Exception) {
                     saveFailure(record, "Could not save this video: ${error.message ?: "storage error"}")
                     return false
@@ -351,7 +367,10 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
                     item.getLong("downloadId"), item.optLong("systemDownloadId", item.getLong("downloadId"))
                 ),
                 item.optLong("order", index.toLong()),
-                item.optInt("missingChecks", 0)
+                item.optInt("missingChecks", 0),
+                item.optString("seriesId").takeIf { it.isNotBlank() },
+                item.optInt("seasonNumber").takeIf { item.has("seasonNumber") && !item.isNull("seasonNumber") },
+                item.optInt("episodeNumber").takeIf { item.has("episodeNumber") && !item.isNull("episodeNumber") }
             )
         }
     }
@@ -369,6 +388,9 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
                 put("systemDownloadId", record.systemDownloadId ?: JSONObject.NULL)
                 put("order", record.order)
                 put("missingChecks", record.missingChecks)
+                put("seriesId", record.seriesId)
+                put("seasonNumber", record.seasonNumber)
+                put("episodeNumber", record.episodeNumber)
             })
         }
         val stream = recordsFile.startWrite()
