@@ -125,7 +125,7 @@ class PlaybackActivity : ComponentActivity() {
 
         val exo = ExoPlayer.Builder(this).build()
         player = exo
-        session = MediaSession.Builder(this, exo).build()
+        session = MediaSession.Builder(this, exo).setId("video-${item.id}").build()
         playerView.player = exo
         exo.setMediaItem(mediaItemFor(item))
         exo.addListener(object : Player.Listener {

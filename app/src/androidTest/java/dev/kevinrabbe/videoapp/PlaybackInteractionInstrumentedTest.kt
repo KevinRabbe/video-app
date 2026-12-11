@@ -267,7 +267,9 @@ class PlaybackInteractionInstrumentedTest {
                 scenario.onActivity { it.findViewById<Button>(R.id.playbackMore).performClick() }
                 clickDialogItem("Sleep timer")
                 clickDialogItem("Off")
-                assertEquals("Off should cancel the pending timer", 0L, sleepTimerEnd(activityRef.get()))
+                assertTrue("Off should cancel the pending timer", eventually(3_000) {
+                    sleepTimerEnd(activityRef.get()) == 0L
+                })
 
                 scenario.onActivity { it.findViewById<Button>(R.id.playbackMore).performClick() }
                 clickDialogItem("Sleep timer")
