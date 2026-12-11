@@ -144,12 +144,11 @@ class MediaPageResolver(
             if (downloadHost != "upload.wikimedia.org") {
                 return MediaPageResolution.Unsupported("The file URL is not hosted by Wikimedia Commons.")
             }
-            val license = pageInfo.optJSONObject("extmetadata")
-                ?.optJSONObject("LicenseShortName")?.optString("value").orEmpty().let(::plainMetadata)
+            val metadata = image.optJSONObject("extmetadata") ?: JSONObject()
+            val license = metadata.optJSONObject("LicenseShortName")?.optString("value").orEmpty().let(::plainMetadata)
             if (license.isBlank()) {
                 return MediaPageResolution.Unsupported("This file page has no machine-readable licence. Check it manually before using a direct file link.")
             }
-            val metadata = pageInfo.optJSONObject("extmetadata") ?: JSONObject()
             val licenseUrl = metadata.optJSONObject("LicenseUrl")?.optString("value").orEmpty().let(::plainMetadata)
             val artist = metadata.optJSONObject("Artist")?.optString("value").orEmpty().let(::plainMetadata)
             val credit = listOfNotNull(license.takeIf { it.isNotBlank() }, artist.takeIf { it.isNotBlank() })
