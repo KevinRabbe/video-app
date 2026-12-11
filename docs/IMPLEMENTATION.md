@@ -195,3 +195,13 @@ Emulator run #11 executed all 9 Android instrumentation tests with zero failures
 - Emulator CI now creates a disposable test-only JKS key, installs signed version 1, writes an app-private library index and video marker, then installs version 2 with the same key. On head `d71f83f7`, [emulator run #71](https://github.com/KevinRabbe/video-app/actions/runs/48823884103) passed all 20 instrumented tests and the same-key update smoke check; the library index and video marker survived. [Android build run](https://github.com/KevinRabbe/video-app/actions/runs/48823884027) passed and uploaded an installable debug APK artifact.
 - This verifies Android's same-key app-update behavior in CI, not the owner's private signing configuration or physical phone. Remaining owner checks: configure private signing secrets, run the signed-release workflow, install two owner-key APKs over each other on a physical phone, and confirm downloaded videos remain available.
 - Regular CI debug APKs are still not stable upgrade APKs. Use them for testing only and keep valuable downloaded videos off the app installation until the owner-key phone update is verified; see [INSTALLATION.md](INSTALLATION.md).
+
+
+## Milestone 2 follow-up verification — PeerTube policy and queue regression (December 11, 2026)
+
+- Code checkpoint [7f80cde](https://github.com/KevinRabbe/video-app/commit/7f80cde87137644a5596e6b5b56beecbad9d8ac8) passed [Android build #101](https://github.com/KevinRabbe/video-app/actions/runs/48837788998), including JVM tests, debug APK assembly and upload.
+- [Android emulator run #78](https://github.com/KevinRabbe/video-app/actions/runs/48837789276) passed all 21 instrumented tests (0 skipped, 0 failed), including the explicit concurrency-one invalid-media slot-release check and PeerTube API coverage for the downloadEnabled=false case.
+- [Website smoke run #22](https://github.com/KevinRabbe/video-app/actions/runs/48837779206) passed the permitted Internet Archive download-to-offline-playback test. Its PeerTube live download test was skipped because the CI runner could not resolve the Framatube host; live PeerTube download therefore remains unverified.
+- Installable debug APK artifact: [video-app-debug-apk](https://github.com/KevinRabbe/video-app/actions/runs/48837788998/artifacts/16553390393) (5.7 MiB; available through March 11, 2027).
+- The PeerTube resolver offers progressive audio/video files only when the instance API explicitly sets downloadEnabled to true. The ten-entry site information view remains capped at ten.
+- Actual Android document picker export, physical-phone installation and owner-key update remain manual checks documented above. This pull request remains open, draft, and unmerged.
