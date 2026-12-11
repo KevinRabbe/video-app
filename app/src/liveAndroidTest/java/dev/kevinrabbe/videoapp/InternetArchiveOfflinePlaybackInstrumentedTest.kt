@@ -72,11 +72,18 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
                 assertTrue("Page title and quality picker should appear", device.wait(
                     Until.hasObject(By.textContains("Choose a quality to download")), 30_000
                 ))
-                val options = UiScrollable(UiSelector().scrollable(true))
                 val optionSelector = UiSelector().textStartsWith(selected.label)
-                assertTrue("The selected quality '${selected.label}' should appear in the dialog",
-                    options.scrollIntoView(optionSelector))
-                device.findObject(optionSelector).click()
+                var option = device.findObject(optionSelector)
+                if (!option.waitForExists(1_000)) {
+                    runCatching { UiScrollable(UiSelector().scrollable(true)).scrollIntoView(optionSelector) }
+                    option = device.findObject(optionSelector)
+                }
+                if (!option.waitForExists(10_000)) {
+                    val hierarchy = File(app.cacheDir, "quality-dialog.xml")
+                    device.dumpWindowHierarchy(hierarchy)
+                    throw AssertionError("Quality '${selected.label}' was missing from dialog: ${hierarchy.readText().take(5_000)}")
+                }
+                option.click()
             }
 
             assertTrue("The selected video should finish and enter the library", eventually(300_000) {
