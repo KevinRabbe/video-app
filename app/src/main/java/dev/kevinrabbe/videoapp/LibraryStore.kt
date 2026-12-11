@@ -116,14 +116,17 @@ class LibraryStore(private val context: Context) {
         }
     }
 
-    fun setWatched(videoId: String, watched: Boolean?): Boolean = synchronized(indexLock) {
+    fun setWatched(
+        videoId: String,
+        watched: Boolean?,
+        completedAtMs: Long = System.currentTimeMillis()
+    ): Boolean = synchronized(indexLock) {
         val videos = readIndex()
         if (videos.none { it.id == videoId }) return@synchronized false
-        val now = System.currentTimeMillis()
         writeIndex(videos.map {
             if (it.id == videoId) it.copy(
                 watched = watched,
-                watchedAtMs = if (watched == true) now else 0L
+                watchedAtMs = if (watched == true) completedAtMs.coerceAtLeast(1L) else 0L
             ) else it
         })
         true
