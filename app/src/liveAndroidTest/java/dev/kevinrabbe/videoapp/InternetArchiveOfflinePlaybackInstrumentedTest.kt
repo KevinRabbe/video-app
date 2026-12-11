@@ -37,6 +37,7 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device by lazy { UiDevice.getInstance(instrumentation) }
     private val pageUrl = "https://archive.org/details/BigBuckBunny_328"
+    private val peerTubePageUrl = "https://framatube.org/videos/watch/9c9de5e8-0a1e-484a-b099-e80766180a6d"
 
     @Test
     fun sharedPermittedPageCanBeDownloadedAndPlayedWithNetworkingOff() {
@@ -192,6 +193,54 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
                 if (mobileDataWasEnabled) runCatching { runShell("svc data enable") }
             }
             downloadId?.let { runCatching { queue.cancel(it) } }
+            videoId?.let { runCatching { store.remove(it) } }
+        }
+    }
+
+
+    @Test
+    fun publicPeerTubePageDownloadsItsPermittedAudioVideoFile() {
+        val resolution = MediaPageResolver().resolve(peerTubePageUrl)
+        assertTrue("Public PeerTube page should resolve: $resolution", resolution is MediaPageResolution.Found)
+        val media = (resolution as MediaPageResolution.Found).media
+        assertTrue("PeerTube title should come from public metadata", media.title.contains("What is PeerTube", ignoreCase = true))
+        assertTrue("PeerTube source should remain identifiable", media.source.contains("framatube.org", ignoreCase = true))
+        assertTrue("The app should remind the user to check the licence", media.rightsNote.contains("licence", ignoreCase = true))
+
+        val selected = media.variants
+            .filter { DownloadFilePolicy.extension(null, it.url) == "mp4" }
+            .filter { it.sizeBytes == null || it.sizeBytes in 1_000_000L..100_000_000L }
+            .minByOrNull { it.sizeBytes ?: Long.MAX_VALUE }
+        assertNotNull("A reasonably sized progressive MP4 quality should be listed", selected)
+
+        val store = LibraryStore(app)
+        val queue = DownloadQueue(app, store)
+        val initialIds = store.all().map { it.id }.toSet()
+        val chosen = selected!!
+        val queueKey = queue.enqueue(chosen.url, media.title, wifiOnly = false)
+        var videoId: String? = null
+        try {
+            assertTrue("The PeerTube MP4 should download into the offline library", eventually(300_000) {
+                val item = store.all().firstOrNull {
+                    it.id !in initialIds && it.sourceUrlHash == DownloadUrlIdentity.key(chosen.url)
+                }
+                if (item != null) {
+                    videoId = item.id
+                    return@eventually true
+                }
+                val failed = queue.snapshots().firstOrNull {
+                    it.record.downloadId == queueKey && it.state == DownloadState.FAILED
+                }
+                if (failed != null) throw AssertionError("PeerTube transfer failed: ${failed.detail}")
+                false
+            })
+            val saved = store.find(videoId!!)!!
+            val file = store.fileFor(saved)
+            assertTrue("Downloaded PeerTube media should be stored in the library", file.isFile)
+            assertEquals("mp4", MediaFileSniffer.detect(file))
+            assertHasAudioAndVideo(file)
+        } finally {
+            queue.cancel(queueKey)
             videoId?.let { runCatching { store.remove(it) } }
         }
     }
