@@ -410,9 +410,7 @@ class MainActivity : ComponentActivity() {
                 val summary = mutableListOf("$queued queued", "$duplicates duplicates skipped")
                 if (errors.isNotEmpty()) summary += "${errors.size} could not be added"
                 status.text = summary.joinToString(" · ") +
-                    if (errors.isEmpty()) "" else "
-" + errors.take(3).joinToString("
-")
+                    if (errors.isEmpty()) "" else "\n" + errors.take(3).joinToString("\n")
                 lastDownloadRowsKey = null
                 requestDownloadsRefresh()
             }
