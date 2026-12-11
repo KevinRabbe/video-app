@@ -62,11 +62,19 @@ class PlaybackInteractionInstrumentedTest {
                 clickDialogItem("German")
                 confirmTrackSelectionDialog()
 
-                assertTrue("The Audio tracks dialog should switch to the second track", eventually(8_000) {
+                val switched = eventually(8_000) {
                     selectedTrack(player, C.TRACK_TYPE_AUDIO)?.let {
                         it.language == "deu" || it.label?.contains("Secondary fixture audio") == true
                     } == true
-                })
+                }
+                val selectedDescription = AtomicReference<String?>()
+                scenario.onActivity {
+                    selectedDescription.set(selectedTrack(player, C.TRACK_TYPE_AUDIO)?.let {
+                        "language=${it.language}, label=${it.label}, id=${it.id}"
+                    })
+                }
+                assertTrue("The Audio tracks dialog should switch to the second track; selected: ${selectedDescription.get()}",
+                    switched)
 
                 scenario.onActivity { activity ->
                     player.pause()
@@ -200,7 +208,8 @@ class PlaybackInteractionInstrumentedTest {
 
     private fun confirmTrackSelectionDialog() {
         val positive = device.wait(Until.findObject(By.text("OK")), 3_000)
-        positive?.click()
+            ?: throw AssertionError("Native track dialog did not expose its OK button")
+        positive.click()
     }
 
     private fun eventually(timeoutMs: Long, condition: () -> Boolean): Boolean {
