@@ -210,9 +210,16 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
             val record = records().firstOrNull { it.systemDownloadId == downloadId } ?: return false
             val query = DownloadManager.Query().setFilterById(downloadId)
             val published = manager.query(query).use { cursor ->
-                if (cursor == null || !cursor.moveToFirst() ||
-                    cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) != DownloadManager.STATUS_SUCCESSFUL
-                ) return false
+                if (cursor == null || !cursor.moveToFirst()) {
+                    // A lost system row no longer occupies a transfer slot.
+                    startWaiting()
+                    return false
+                }
+                if (cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) != DownloadManager.STATUS_SUCCESSFUL) {
+                    // Failure broadcasts arrive here too; keep their retryable record but let the queue continue.
+                    startWaiting()
+                    return false
+                }
                 val mime = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_MEDIA_TYPE))
                 val id = "download-$downloadId"
                 val staging = File(stagingDir, record.stagingName)

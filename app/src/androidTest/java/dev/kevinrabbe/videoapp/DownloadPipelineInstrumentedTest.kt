@@ -139,6 +139,33 @@ class DownloadPipelineInstrumentedTest {
         }
     }
 
+    @Test
+    fun failedSystemDownloadFreesSlotForNextQueuedItem() {
+        LocalVideoServer("not found".toByteArray(), "text/plain", statusCode = 404).use { server ->
+            app.getSharedPreferences("download_preferences", Context.MODE_PRIVATE).edit().clear().commit()
+            val queue = DownloadQueue(app, LibraryStore(app))
+            queue.setConcurrency(1)
+            val failedKey = queue.enqueue(server.url("missing.mp4"), "Missing", wifiOnly = false)
+            val nextKey = queue.enqueue(server.url("next.mp4"), "Next", wifiOnly = false)
+            val failedSystemId = queue.snapshots().first { it.record.downloadId == failedKey }.record.systemDownloadId!!
+            try {
+                assertTrue("System DownloadManager should reject the missing resource", eventually(45_000) {
+                    app.getSystemService(DownloadManager::class.java)
+                        .query(DownloadManager.Query().setFilterById(failedSystemId)).use { cursor ->
+                            cursor != null && cursor.moveToFirst() &&
+                                cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_FAILED
+                        }
+                })
+                assertFalse("Failed completion is not published", queue.publishCompleted(failedSystemId))
+                assertNotNull("The failed transfer should free the one-download slot", queue.snapshots()
+                    .first { it.record.downloadId == nextKey }.record.systemDownloadId)
+            } finally {
+                queue.cancel(failedKey)
+                queue.cancel(nextKey)
+            }
+        }
+    }
+
     private fun eventually(timeoutMs: Long, condition: () -> Boolean): Boolean {
         val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
         while (android.os.SystemClock.elapsedRealtime() < deadline) {
@@ -148,7 +175,11 @@ class DownloadPipelineInstrumentedTest {
         return false
     }
 
-    private class LocalVideoServer(private val body: ByteArray, private val contentType: String) : Closeable {
+    private class LocalVideoServer(
+        private val body: ByteArray,
+        private val contentType: String,
+        private val statusCode: Int = 200
+    ) : Closeable {
         private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         private val thread = Thread({
             while (!socket.isClosed) {
@@ -162,7 +193,7 @@ class DownloadPipelineInstrumentedTest {
                         }
                         val output = client.getOutputStream()
                         val headers = (
-                            "HTTP/1.1 200 OK\r\n" +
+                            "HTTP/1.1 $statusCode ${if (statusCode == 200) "OK" else "Not Found"}\r\n" +
                             "Content-Type: $contentType\r\n" +
                             "Content-Length: ${body.size}\r\n" +
                             "Accept-Ranges: bytes\r\n" +

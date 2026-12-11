@@ -504,7 +504,7 @@ class MainActivity : ComponentActivity() {
                 else -> "Not started"
             }
             row.addView(TextView(this).apply {
-                text = detail + " · " + (video.sizeBytes / 1024 / 1024) + " MB"
+                text = detail + " · " + readableSize(video.sizeBytes)
                 setPadding(0, 4, 0, 4)
             })
             val buttons = LinearLayout(this).apply {
