@@ -258,7 +258,18 @@ class PlaybackActivity : ComponentActivity() {
     }
 
     private fun playNextEpisodeIfAvailable() {
-        val next = NextEpisodePolicy.nextAfter(videoId?.let(store::find), store.all()) ?: return
+        val current = videoId?.let(store::find) ?: return
+        val videos = store.all()
+        val next = NextEpisodePolicy.nextAfter(
+            current,
+            videos.filter { store.fileFor(it).isFile }
+        )
+        if (next == null) {
+            if (NextEpisodePolicy.nextAfter(current, videos) != null) {
+                Toast.makeText(this, "The next episode file is unavailable", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
         startActivity(android.content.Intent(this, PlaybackActivity::class.java)
             .putExtra(EXTRA_VIDEO_ID, next.id))
         finish()

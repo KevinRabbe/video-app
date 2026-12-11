@@ -1,6 +1,7 @@
 package dev.kevinrabbe.videoapp
 
 import android.content.Context
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
@@ -15,6 +16,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
@@ -166,6 +169,204 @@ class PlaybackInteractionInstrumentedTest {
             externalSource.delete()
             store.remove(embeddedId)
             store.remove(externalId)
+        }
+    }
+
+    @Test
+    fun doubleTapSeekIntervalAndDirectionPersistAcrossRecreation() {
+        val store = LibraryStore(app)
+        val id = createFixtureVideo("smoke.mp4")
+        val preferences = app.getSharedPreferences("playback_preferences", Context.MODE_PRIVATE)
+        val oldInterval = preferences.getInt("seek_interval_seconds", 10)
+        try {
+            val intent = Intent(app, PlaybackActivity::class.java)
+                .putExtra(PlaybackActivity.EXTRA_VIDEO_ID, id)
+            ActivityScenario.launch<PlaybackActivity>(intent).use { scenario ->
+                val activityRef = AtomicReference<PlaybackActivity>()
+                scenario.onActivity { activity ->
+                    activityRef.set(activity)
+                    activity.findViewById<PlayerView>(R.id.playerView).player!!.pause()
+                    activity.findViewById<PlayerView>(R.id.playerView).player!!.seekTo(5_000L)
+                    activity.findViewById<Button>(R.id.playbackMore).performClick()
+                }
+                clickDialogItem("Seek interval")
+                clickDialogItem("15 seconds")
+                assertEquals(15, preferences.getInt("seek_interval_seconds", 10))
+
+                val bounds = AtomicReference<IntArray>()
+                scenario.onActivity { activity ->
+                    val view = activity.findViewById<PlayerView>(R.id.playerView)
+                    val point = IntArray(2)
+                    view.getLocationOnScreen(point)
+                    bounds.set(intArrayOf(point[0], point[1], view.width, view.height))
+                }
+                val rect = bounds.get()
+                val xRight = rect[0] + rect[2] * 3 / 4
+                val xLeft = rect[0] + rect[2] / 4
+                val y = rect[1] + rect[3] / 2
+                device.click(xRight, y)
+                Thread.sleep(100)
+                device.click(xRight, y)
+                assertTrue("Right-side double tap should seek forward by 15 seconds", eventually(5_000) {
+                    val player = activityRef.get().findViewById<PlayerView>(R.id.playerView).player!!
+                    player.pause()
+                    player.currentPosition in 19_000L..22_000L
+                })
+
+                scenario.recreate()
+                scenario.onActivity { activityRef.set(it) }
+                assertEquals("Seek interval should remain set after Activity recreation", 15,
+                    preferences.getInt("seek_interval_seconds", 10))
+                scenario.onActivity {
+                    val player = it.findViewById<PlayerView>(R.id.playerView).player!!
+                    player.pause()
+                    player.seekTo(20_000L)
+                }
+                val afterRecreate = AtomicReference<IntArray>()
+                scenario.onActivity { activity ->
+                    val view = activity.findViewById<PlayerView>(R.id.playerView)
+                    val point = IntArray(2)
+                    view.getLocationOnScreen(point)
+                    afterRecreate.set(intArrayOf(point[0], point[1], view.width, view.height))
+                }
+                val second = afterRecreate.get()
+                val leftX = second[0] + second[2] / 4
+                val centerY = second[1] + second[3] / 2
+                device.click(leftX, centerY)
+                Thread.sleep(100)
+                device.click(leftX, centerY)
+                assertTrue("Left-side double tap should seek backward by 15 seconds", eventually(5_000) {
+                    val player = activityRef.get().findViewById<PlayerView>(R.id.playerView).player!!
+                    player.pause()
+                    player.currentPosition in 3_000L..7_000L
+                })
+            }
+        } finally {
+            preferences.edit().putInt("seek_interval_seconds", oldInterval).commit()
+            store.remove(id)
+        }
+    }
+
+    @Test
+    fun sleepTimerCanBeSetCancelledAndExpiresAfterActivityRecreation() {
+        val store = LibraryStore(app)
+        val id = createFixtureVideo("smoke.mp4")
+        try {
+            val intent = Intent(app, PlaybackActivity::class.java)
+                .putExtra(PlaybackActivity.EXTRA_VIDEO_ID, id)
+            ActivityScenario.launch<PlaybackActivity>(intent).use { scenario ->
+                val activityRef = AtomicReference<PlaybackActivity>()
+                scenario.onActivity {
+                    activityRef.set(it)
+                    it.findViewById<Button>(R.id.playbackMore).performClick()
+                }
+                clickDialogItem("Sleep timer")
+                clickDialogItem("15 minutes")
+                assertTrue("Selecting a timer should set a deadline", sleepTimerEnd(activityRef.get()) > System.currentTimeMillis())
+
+                scenario.onActivity { it.findViewById<Button>(R.id.playbackMore).performClick() }
+                clickDialogItem("Sleep timer")
+                clickDialogItem("Off")
+                assertEquals("Off should cancel the pending timer", 0L, sleepTimerEnd(activityRef.get()))
+
+                scenario.onActivity { it.findViewById<Button>(R.id.playbackMore).performClick() }
+                clickDialogItem("Sleep timer")
+                clickDialogItem("15 minutes")
+                scenario.onActivity { startSleepTimer(it, System.currentTimeMillis() + 2_500L) }
+                scenario.recreate()
+                scenario.onActivity { activityRef.set(it) }
+                assertTrue("A pending timer should restore after Activity recreation",
+                    sleepTimerEnd(activityRef.get()) > System.currentTimeMillis())
+
+                assertTrue("The restored timer should pause playback on expiry", eventually(5_000) {
+                    val activity = activityRef.get()
+                    val player = activity.findViewById<PlayerView>(R.id.playerView).player!!
+                    !player.isPlaying && sleepTimerEnd(activity) == 0L
+                })
+            }
+        } finally {
+            store.remove(id)
+        }
+    }
+
+    @Test
+    fun nextEpisodeSkipsMissingFileAndStopsAtFinalEpisode() {
+        val store = LibraryStore(app)
+        val firstId = createFixtureVideo("smoke.mp4")
+        val missingId = createFixtureVideo("smoke.mp4")
+        val lastId = createFixtureVideo("smoke.mp4")
+        val group = store.createSeries("Playback transition fixture")
+        val ids = listOf(firstId, missingId, lastId)
+        try {
+            ids.forEachIndexed { index, id ->
+                store.assignSeries(id, group.id)
+                store.saveEpisodeMetadata(id, 1, index + 1)
+            }
+            assertTrue("The missing middle episode file should be removed for the test",
+                store.fileFor(store.find(missingId)!!).delete())
+
+            val intent = Intent(app, PlaybackActivity::class.java)
+                .putExtra(PlaybackActivity.EXTRA_VIDEO_ID, firstId)
+            ActivityScenario.launch<PlaybackActivity>(intent).use { scenario ->
+                val initial = AtomicReference<PlaybackActivity>()
+                scenario.onActivity { initial.set(it) }
+                assertTrue("First episode should prepare", eventually(15_000) {
+                    val player = initial.get()?.findViewById<PlayerView>(R.id.playerView)?.player
+                    player != null && player.duration > 0L
+                })
+                scenario.onActivity { activity ->
+                    val player = activity.findViewById<PlayerView>(R.id.playerView).player!!
+                    player.pause()
+                    player.seekTo((player.duration - 300L).coerceAtLeast(0L))
+                    player.play()
+                }
+                assertTrue("Playback should transition past a missing middle file to the next saved episode",
+                    eventually(15_000) { resumedPlayback()?.intent?.getStringExtra(PlaybackActivity.EXTRA_VIDEO_ID) == lastId })
+                assertTrue("The final episode should start playing", eventually(10_000) {
+                    val player = resumedPlayback()?.findViewById<PlayerView>(R.id.playerView)?.player
+                    player?.isPlaying == true
+                })
+
+                val finalActivity = AtomicReference<PlaybackActivity>()
+                instrumentation.runOnMainSync { finalActivity.set(resumedPlayback()) }
+                assertNotNull(finalActivity.get())
+                instrumentation.runOnMainSync {
+                    val player = finalActivity.get().findViewById<PlayerView>(R.id.playerView).player!!
+                    player.pause()
+                    player.seekTo((player.duration - 300L).coerceAtLeast(0L))
+                    player.play()
+                }
+                assertTrue("The final episode should end without launching another Activity", eventually(15_000) {
+                    val current = resumedPlayback()
+                    current?.intent?.getStringExtra(PlaybackActivity.EXTRA_VIDEO_ID) == lastId &&
+                        !current.isFinishing &&
+                        current.findViewById<PlayerView>(R.id.playerView).player?.playbackState == androidx.media3.common.Player.STATE_ENDED
+                })
+            }
+        } finally {
+            instrumentation.runOnMainSync {
+                ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<PlaybackActivity>().forEach(Activity::finish)
+            }
+            runCatching { store.removeSeries(group.id) }
+            ids.forEach { runCatching { store.remove(it) } }
+        }
+    }
+
+    private fun resumedPlayback(): PlaybackActivity? =
+        ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+            .firstOrNull { it is PlaybackActivity } as? PlaybackActivity
+
+    private fun sleepTimerEnd(activity: PlaybackActivity): Long =
+        PlaybackActivity::class.java.getDeclaredField("sleepEndTimeMs").run {
+            isAccessible = true
+            getLong(activity)
+        }
+
+    private fun startSleepTimer(activity: PlaybackActivity, endTimeMs: Long) {
+        PlaybackActivity::class.java.getDeclaredMethod("startSleepTimer", Long::class.javaPrimitiveType).run {
+            isAccessible = true
+            invoke(activity, endTimeMs)
         }
     }
 
