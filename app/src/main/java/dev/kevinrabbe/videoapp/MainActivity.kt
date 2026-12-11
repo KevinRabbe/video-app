@@ -20,6 +20,7 @@ import android.widget.LinearLayout
 import android.widget.ImageView
 import android.widget.ArrayAdapter
 import android.widget.ListView
+import android.widget.Spinner
 import android.widget.PopupMenu
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -59,6 +60,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var queueSettingsButton: Button
     private lateinit var storageSummary: TextView
     private lateinit var createSeriesButton: Button
+    private lateinit var addBatchButton: Button
+    private lateinit var cleanupSettingsButton: Button
     private lateinit var searchLibrary: EditText
     private lateinit var libraryFilterButton: Button
     private lateinit var librarySortButton: Button
@@ -147,6 +150,11 @@ class MainActivity : ComponentActivity() {
         queueSettingsButton = findViewById(R.id.queueSettings)
         storageSummary = findViewById(R.id.storageSummary)
         createSeriesButton = findViewById(R.id.createSeries)
+        addBatchButton = findViewById(R.id.addBatch)
+        cleanupSettingsButton = findViewById(R.id.cleanupSettings)
+        updateCleanupLabel()
+        addBatchButton.setOnClickListener { showBatchDialog() }
+        cleanupSettingsButton.setOnClickListener { chooseCleanupRetention() }
         searchLibrary = findViewById(R.id.searchLibrary)
         libraryFilterButton = findViewById(R.id.libraryFilter)
         librarySortButton = findViewById(R.id.librarySort)
@@ -190,6 +198,7 @@ class MainActivity : ComponentActivity() {
         downloadsVisible = true
         if (::list.isInitialized) {
             refresh()
+            runAutomaticCleanup()
             handler.removeCallbacks(refreshDownloads)
             handler.post(refreshDownloads)
         }
@@ -297,6 +306,155 @@ class MainActivity : ComponentActivity() {
             enqueueDownload(variant.url, "${media.title} (${variant.label})")
         }
         dialog.show()
+    }
+
+    private fun showBatchDialog() {
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        val links = EditText(this).apply {
+            hint = "One direct MP4/WebM URL per line. Optional format: URL | title"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_VARIATION_URI
+            minLines = 4
+            maxLines = 8
+            gravity = Gravity.TOP
+        }
+        val seriesSpinner = Spinner(this)
+        val seriesOptions = listOf("No series") + librarySeries.map { it.name }
+        seriesSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, seriesOptions)
+        val season = EditText(this).apply {
+            hint = "Optional season"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setSingleLine(true)
+        }
+        val firstEpisode = EditText(this).apply {
+            hint = "Optional first episode number"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setSingleLine(true)
+        }
+        fields.addView(links)
+        fields.addView(TextView(this).apply { text = "Assign queued videos to (optional):" })
+        fields.addView(seriesSpinner)
+        fields.addView(season)
+        fields.addView(firstEpisode)
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.add_batch)
+            .setView(fields).setNegativeButton("Cancel", null)
+            .setPositiveButton("Add to queue", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val seriesId = librarySeries.getOrNull(seriesSpinner.selectedItemPosition - 1)?.id
+                    .takeIf { seriesSpinner.selectedItemPosition > 0 }
+                val lines = links.text.toString()
+                val seasonNumber = season.text.toString().toIntOrNull()
+                val episodeNumber = firstEpisode.text.toString().toIntOrNull()
+                dialog.dismiss()
+                enqueueBatch(lines, seriesId, seasonNumber, episodeNumber)
+            }
+        }
+        dialog.show()
+    }
+
+    private fun enqueueBatch(
+        rawLines: String,
+        seriesId: String?,
+        seasonNumber: Int?,
+        firstEpisodeNumber: Int?
+    ) {
+        val wifiOnly = wifiOnlyCheckbox.isChecked
+        addBatchButton.isEnabled = false
+        status.text = "Adding batch to the download queue…"
+        imports.execute {
+            var queued = 0
+            var duplicates = 0
+            val errors = mutableListOf<String>()
+            val lines = rawLines.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+            if (lines.size > 50) {
+                errors += "Please add no more than 50 links at once."
+            } else {
+                var nextEpisode = firstEpisodeNumber
+                for ((index, line) in lines.withIndex()) {
+                    val parts = line.split('|', limit = 2)
+                    val candidate = parts[0].trim()
+                    val title = parts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+                    val url = (DownloadUrlValidator.validate(candidate) as? UrlValidation.Valid)?.url
+                    if (url == null) {
+                        errors += "Line ${index + 1}: enter a valid HTTP or HTTPS URL."
+                        continue
+                    }
+                    val unsupported = PageLinkSupport.unsupportedMessage(url)
+                    if (unsupported != null || pageResolver.isKnownPage(url)) {
+                        errors += "Line ${index + 1}: batch mode needs a direct MP4/WebM file link."
+                        continue
+                    }
+                    val suggestion = EpisodeMetadataSuggester.suggest(title ?: DownloadFilePolicy.title(url))
+                    val episode = suggestion?.episodeNumber ?: nextEpisode
+                    val season = suggestion?.seasonNumber ?: seasonNumber
+                    val resolvedTitle = title ?: DownloadFilePolicy.title(url)
+                    val result = runCatching {
+                        queue().enqueue(url, resolvedTitle, wifiOnly, seriesId, season, episode)
+                    }
+                    if (result.isSuccess) {
+                        queued++
+                        if (nextEpisode != null) nextEpisode = nextEpisode + 1
+                    } else if (result.exceptionOrNull()?.message?.contains("already in the download list") == true) {
+                        duplicates++
+                    } else {
+                        errors += "Line ${index + 1}: ${result.exceptionOrNull()?.message ?: "could not queue"}"
+                    }
+                }
+            }
+            runOnUiThread {
+                addBatchButton.isEnabled = true
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val summary = mutableListOf("$queued queued", "$duplicates duplicates skipped")
+                if (errors.isNotEmpty()) summary += "${errors.size} could not be added"
+                status.text = summary.joinToString(" · ") +
+                    if (errors.isEmpty()) "" else "
+" + errors.take(3).joinToString("
+")
+                lastDownloadRowsKey = null
+                requestDownloadsRefresh()
+            }
+        }
+    }
+
+    private fun chooseCleanupRetention() {
+        val days = intArrayOf(0, 7, 30, 90)
+        val labels = arrayOf("Off (default)", "After 7 days", "After 30 days", "After 90 days")
+        val selected = days.indexOf(downloadPrefs.getInt("cleanup_retention_days", 0)).coerceAtLeast(0)
+        AlertDialog.Builder(this).setTitle("Automatic watched-video cleanup")
+            .setMessage("Watched videos are eligible only after the selected time. Protected videos are always kept.")
+            .setSingleChoiceItems(labels, selected) { dialog, which ->
+                downloadPrefs.edit().putInt("cleanup_retention_days", days[which]).apply()
+                updateCleanupLabel()
+                dialog.dismiss()
+                runAutomaticCleanup()
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun updateCleanupLabel() {
+        if (!::cleanupSettingsButton.isInitialized) return
+        val days = downloadPrefs.getInt("cleanup_retention_days", 0)
+        cleanupSettingsButton.text = if (days == 0) getString(R.string.cleanup_off)
+            else "Watched video cleanup: after $days days"
+    }
+
+    private fun runAutomaticCleanup() {
+        val days = downloadPrefs.getInt("cleanup_retention_days", 0)
+        if (days !in 1..365) return
+        imports.execute {
+            val result = runCatching { store.removeWatchedOlderThan(days) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                result.onSuccess { count ->
+                    if (count > 0) {
+                        status.text = "Removed $count expired watched video${if (count == 1) "" else "s"}."
+                        refresh()
+                    }
+                }.onFailure { status.text = "Automatic cleanup failed: ${it.message}" }
+            }
+        }
     }
 
     private fun readableSize(bytes: Long): String = when {
@@ -637,6 +795,18 @@ class MainActivity : ComponentActivity() {
                             chooseSeriesForVideo(video)
                             true
                         }
+                        menu.add(if (video.protectedFromCleanup) "Allow automatic cleanup" else "Protect from automatic cleanup")
+                            .setOnMenuItemClickListener {
+                                imports.execute {
+                                    val protected = !video.protectedFromCleanup
+                                    store.setCleanupProtection(video.id, protected)
+                                    runOnUiThread {
+                                        status.text = if (protected) "Video protected from automatic cleanup." else "Video can be removed by automatic cleanup."
+                                        refresh()
+                                    }
+                                }
+                                true
+                            }
                         menu.add("Edit season/episode…").setOnMenuItemClickListener {
                             editEpisodeMetadata(video)
                             true
