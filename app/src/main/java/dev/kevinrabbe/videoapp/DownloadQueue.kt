@@ -194,6 +194,7 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
     fun snapshots(): List<DownloadSnapshot> {
         synchronized(indexLock) {
             var changed = false
+            val terminalDownloadIds = mutableListOf<Long>()
             val snapshots = records().sortedBy { it.order }.map { record ->
                 if (record.failure != null) {
                     DownloadSnapshot(record, DownloadManager.STATUS_FAILED, DownloadState.FAILED, 0, 0, record.failure)
@@ -222,7 +223,14 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
                             val error = if (status == DownloadManager.STATUS_FAILED) {
                                 reason(cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)))
                             } else null
-                            val updated = if (error == null) record.copy(missingChecks = 0) else record.copy(failure = error, missingChecks = 0)
+                            val updated = if (error == null) {
+                                record.copy(missingChecks = 0)
+                            } else {
+                                // Terminal system failures cannot occupy an app queue slot or keep an orphan row
+                                // attached forever. Retry keeps the stable app queue key and starts a fresh request.
+                                record.systemDownloadId?.let(terminalDownloadIds::add)
+                                record.copy(failure = error, systemDownloadId = null, missingChecks = 0)
+                            }
                             if (updated != record) changed = true
                             val state = DownloadStatePolicy.resolve(status, updated.failure)
                             DownloadSnapshot(updated, status, state, bytes, total, error ?: statusText(status, bytes, total, updated.wifiOnly))
@@ -230,6 +238,7 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
                     }
                 }
             }
+            terminalDownloadIds.distinct().forEach(manager::remove)
             if (changed) write(snapshots.map { it.record })
             startWaiting()
             return snapshots
