@@ -258,24 +258,10 @@ class PlaybackActivity : ComponentActivity() {
     }
 
     private fun playNextEpisodeIfAvailable() {
-        val current = videoId?.let(store::find) ?: return
-        val seriesId = current.seriesId ?: return
-        val season = current.seasonNumber ?: return
-        val episode = current.episodeNumber ?: return
-        val candidates = store.all().filter {
-            it.id != current.id && it.seriesId == seriesId &&
-                it.seasonNumber != null && it.episodeNumber != null
-        }
-        val next = candidates.filter {
-            val nextSeason = it.seasonNumber!!
-            val nextEpisode = it.episodeNumber!!
-            nextSeason > season || nextSeason == season && nextEpisode > episode
-        }.minWithOrNull(compareBy<StoredVideo>({ it.seasonNumber }, { it.episodeNumber }))
-        if (next != null) {
-            startActivity(android.content.Intent(this, PlaybackActivity::class.java)
-                .putExtra(EXTRA_VIDEO_ID, next.id))
-            finish()
-        }
+        val next = NextEpisodePolicy.nextAfter(videoId?.let(store::find), store.all()) ?: return
+        startActivity(android.content.Intent(this, PlaybackActivity::class.java)
+            .putExtra(EXTRA_VIDEO_ID, next.id))
+        finish()
     }
 
     private fun pipBuilder(autoEnter: Boolean): PictureInPictureParams.Builder {
