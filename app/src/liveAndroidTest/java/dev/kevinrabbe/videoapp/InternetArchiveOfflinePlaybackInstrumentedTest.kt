@@ -16,6 +16,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiScrollable
 import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
 import org.junit.Assert.assertEquals
@@ -71,8 +72,9 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
                 assertTrue("Page title and quality picker should appear", device.wait(
                     Until.hasObject(By.textContains("Choose a quality to download")), 30_000
                 ))
-                val option = device.findObject(UiSelector().textStartsWith(selected.label))
-                assertTrue("The selected quality should appear in the dialog", option.waitForExists(10_000))
+                val options = UiScrollable(UiSelector().scrollable(true))
+                val option = options.scrollIntoView(UiSelector().textStartsWith(selected.label))
+                assertTrue("The selected quality '${selected.label}' should appear in the dialog", option.exists())
                 option.click()
             }
 
