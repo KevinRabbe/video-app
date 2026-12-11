@@ -22,7 +22,9 @@ cert_v1="$("$apksigner" verify --print-certs "$RUNNER_TEMP/video-app-v1.apk" |
 
 adb uninstall dev.kevinrabbe.videoapp || true
 adb install "$RUNNER_TEMP/video-app-v1.apk"
-adb shell run-as dev.kevinrabbe.videoapp sh -c   'mkdir -p files/videos && printf "%s" "{\"videos\":[]}" > files/library.json && printf "%s" "offline-data-survives" > files/videos/update-marker'
+adb shell run-as dev.kevinrabbe.videoapp mkdir -p files/videos
+printf '%s' '{"videos":[]}' | adb shell run-as dev.kevinrabbe.videoapp tee files/library.json >/dev/null
+printf '%s' 'offline-data-survives' | adb shell run-as dev.kevinrabbe.videoapp tee files/videos/update-marker >/dev/null
 
 export VIDEO_APP_VERSION_CODE=2
 ./gradlew :app:assemblePersonalTest
