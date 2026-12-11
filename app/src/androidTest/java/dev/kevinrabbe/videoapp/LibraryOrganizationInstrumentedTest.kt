@@ -36,7 +36,7 @@ class LibraryOrganizationInstrumentedTest {
             assertEquals(group.id, updated.seriesId)
             assertEquals(1, updated.seasonNumber)
             assertEquals(2, updated.episodeNumber)
-            assertTrue(updated.watched)
+            assertEquals(true, updated.watched)
             assertTrue(store.renameSeries(group.id, "Renamed Show"))
             assertEquals("Renamed Show", store.allSeries().first { it.id == group.id }.name)
 
