@@ -73,9 +73,10 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
                     Until.hasObject(By.textContains("Choose a quality to download")), 30_000
                 ))
                 val options = UiScrollable(UiSelector().scrollable(true))
-                val option = options.scrollIntoView(UiSelector().textStartsWith(selected.label))
-                assertTrue("The selected quality '${selected.label}' should appear in the dialog", option.exists())
-                option.click()
+                val optionSelector = UiSelector().textStartsWith(selected.label)
+                assertTrue("The selected quality '${selected.label}' should appear in the dialog",
+                    options.scrollIntoView(optionSelector))
+                device.findObject(optionSelector).click()
             }
 
             assertTrue("The selected video should finish and enter the library", eventually(300_000) {
