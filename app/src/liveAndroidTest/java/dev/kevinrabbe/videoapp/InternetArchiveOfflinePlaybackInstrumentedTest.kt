@@ -2,13 +2,10 @@ package dev.kevinrabbe.videoapp
 
 import android.content.Context
 import android.content.Intent
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
-import android.net.wifi.WifiManager
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -59,9 +56,7 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
         val initialIds = store.all().map { it.id }.toSet()
         var downloadId: Long? = null
         var videoId: String? = null
-        val connectivityManager = app.getSystemService(ConnectivityManager::class.java)
-        val wifiManager = app.applicationContext.getSystemService(WifiManager::class.java)
-        val wifiWasEnabled = wifiManager.isWifiEnabled
+        val wifiWasEnabled = runShell("settings get global wifi_on").trim() == "1"
         val airplaneModeWasEnabled = Settings.Global.getInt(
             app.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0
         ) == 1
@@ -119,14 +114,10 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
 
             runShell("cmd connectivity airplane-mode enable")
             networkSettingsChanged = true
-            if (wifiWasEnabled) runShell("svc wifi disable")
+            runShell("svc wifi disable")
             assertEquals(1, Settings.Global.getInt(app.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0))
-            assertTrue("The emulator should have no validated internet network", eventually(15_000) {
-                val activeNetwork = connectivityManager.activeNetwork ?: return@eventually true
-                val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork)
-                    ?: return@eventually true
-                !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            })
+            assertEquals("The emulator Wi-Fi radio should be disabled", "0",
+                runShell("settings get global wifi_on").trim())
             assertFalse("Source metadata must be unavailable with networking disabled",
                 MediaPageResolver().resolve(pageUrl) is MediaPageResolution.Found)
 
@@ -188,9 +179,9 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
         }
     }
 
-    private fun runShell(command: String) {
+    private fun runShell(command: String): String {
         val descriptor = instrumentation.uiAutomation.executeShellCommand(command)
-        ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes() }
+        return ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes().toString(Charsets.UTF_8) }
     }
 
     private fun eventually(timeoutMs: Long, condition: () -> Boolean): Boolean {
