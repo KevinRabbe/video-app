@@ -1,0 +1,172 @@
+package dev.kevinrabbe.videoapp
+
+import android.content.Context
+import android.content.Intent
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.os.ParcelFileDescriptor
+import android.provider.Settings
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import androidx.media3.ui.PlayerView
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiSelector
+import androidx.test.uiautomator.Until
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.concurrent.atomic.AtomicReference
+
+/** Live-source acceptance test. Run only on demand; the normal emulator suite stays offline and deterministic. */
+@RunWith(AndroidJUnit4::class)
+class InternetArchiveOfflinePlaybackInstrumentedTest {
+    private val app: Context = ApplicationProvider.getApplicationContext()
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val device by lazy { UiDevice.getInstance(instrumentation) }
+    private val pageUrl = "https://archive.org/details/BigBuckBunny_328"
+
+    @Test
+    fun sharedPermittedPageCanBeDownloadedAndPlayedWithNetworkingOff() {
+        val resolved = MediaPageResolver().resolve(pageUrl)
+        assertTrue("Internet Archive page should resolve: $resolved", resolved is MediaPageResolution.Found)
+        val media = (resolved as MediaPageResolution.Found).media
+        assertTrue("The item title should be extracted", media.title.contains("Big Buck Bunny", ignoreCase = true))
+        assertTrue("The item's licence should be visible", media.rightsNote.contains("creativecommons.org", ignoreCase = true) ||
+            media.rightsNote.contains("attribution", ignoreCase = true))
+        val variant = media.variants
+            .filter { DownloadFilePolicy.extension(null, it.url) == "mp4" }
+            .filter { it.sizeBytes == null || it.sizeBytes in 1_000_000L..100_000_000L }
+            .minByOrNull { it.sizeBytes ?: Long.MAX_VALUE }
+        assertNotNull("A reasonably sized MP4 option should be listed", variant)
+        val selected = variant!!
+
+        val store = LibraryStore(app)
+        val queue = DownloadQueue(app, store)
+        val initialIds = store.all().map { it.id }.toSet()
+        var downloadId: Long? = null
+        var videoId: String? = null
+        var airplaneModeSet = false
+        try {
+            val shared = Intent(app, MainActivity::class.java).apply {
+                action = Intent.ACTION_SEND
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, "Big Buck Bunny\n$pageUrl")
+            }
+            ActivityScenario.launch<MainActivity>(shared).use { scenario ->
+                scenario.onActivity { activity ->
+                    assertEquals(pageUrl, activity.findViewById<EditText>(R.id.videoUrl).text.toString())
+                    activity.findViewById<CheckBox>(R.id.wifiOnlyDownloads).isChecked = false
+                    activity.findViewById<Button>(R.id.saveUrl).performClick()
+                }
+                assertTrue("Page title and quality picker should appear", device.wait(
+                    Until.hasObject(By.textContains("Choose a quality to download")), 30_000
+                ))
+                val option = device.findObject(UiSelector().textStartsWith(selected.label))
+                assertTrue("The selected quality should appear in the dialog", option.waitForExists(10_000))
+                option.click()
+            }
+
+            assertTrue("The selected video should finish and enter the library", eventually(300_000) {
+                val item = store.all().firstOrNull { it.id !in initialIds && it.name.startsWith(media.title) }
+                if (item != null) {
+                    videoId = item.id
+                    return@eventually true
+                }
+                val failed = queue.snapshots().firstOrNull { it.record.url == selected.url && it.state == DownloadState.FAILED }
+                if (failed != null) throw AssertionError("Archive transfer failed: ${failed.detail}")
+                false
+            })
+
+            val saved = store.find(videoId!!)!!
+            val savedFile = store.fileFor(saved)
+            assertTrue("The promoted library file should exist", savedFile.isFile)
+            assertEquals("mp4", MediaFileSniffer.detect(savedFile))
+            assertHasAudioAndVideo(savedFile)
+            downloadId = videoId!!.removePrefix("download-").toLongOrNull()
+            assertNotNull("The item should come from the persistent DownloadManager queue", downloadId)
+
+            runShell("cmd connectivity airplane-mode enable")
+            airplaneModeSet = true
+            assertEquals(1, Settings.Global.getInt(app.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0))
+            assertFalse("Source metadata must be unavailable with networking disabled",
+                MediaPageResolver().resolve(pageUrl) is MediaPageResolution.Found)
+
+            val playbackIntent = Intent(app, PlaybackActivity::class.java)
+                .putExtra(PlaybackActivity.EXTRA_VIDEO_ID, saved.id)
+            ActivityScenario.launch<PlaybackActivity>(playbackIntent).use { scenario ->
+                val activityRef = AtomicReference<PlaybackActivity>()
+                scenario.onActivity { activityRef.set(it) }
+                assertTrue("The downloaded file should play without networking", eventually(30_000) {
+                    activityRef.get()?.findViewById<PlayerView>(R.id.playerView)?.player?.isPlaying == true
+                })
+                scenario.onActivity { activity -> activity.findViewById<PlayerView>(R.id.playerView).player!!.seekTo(18_000L) }
+                assertTrue("Playback should advance from the saved seek point", eventually(10_000) {
+                    (activityRef.get()?.findViewById<PlayerView>(R.id.playerView)?.player?.currentPosition ?: 0L) >= 17_000L
+                })
+                device.pressHome()
+                assertTrue("Home should enter PiP while the downloaded video plays", eventually(12_000) {
+                    activityRef.get()?.isInPictureInPictureMode == true
+                })
+                assertTrue("Downloaded playback should continue in PiP", eventually(5_000) {
+                    activityRef.get()?.findViewById<PlayerView>(R.id.playerView)?.player?.isPlaying == true
+                })
+            }
+            assertTrue("The playback checkpoint should be persisted", (store.find(saved.id)?.positionMs ?: 0L) >= 17_000L)
+
+            ActivityScenario.launch<PlaybackActivity>(playbackIntent).use { scenario ->
+                assertTrue("Offline playback should resume near its saved position", eventually(20_000) {
+                    var position = 0L
+                    var playing = false
+                    scenario.onActivity { activity ->
+                        val player = activity.findViewById<PlayerView>(R.id.playerView).player
+                        position = player?.currentPosition ?: 0L
+                        playing = player?.isPlaying == true
+                    }
+                    position >= 17_000L && playing
+                })
+            }
+        } finally {
+            if (airplaneModeSet) runCatching { runShell("cmd connectivity airplane-mode disable") }
+            downloadId?.let { runCatching { queue.cancel(it) } }
+            videoId?.let { runCatching { store.remove(it) } }
+        }
+    }
+
+    private fun assertHasAudioAndVideo(file: File) {
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(file.absolutePath)
+            val types = (0 until extractor.trackCount).mapNotNull { index ->
+                runCatching { extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME) }.getOrNull()
+            }
+            assertTrue("Downloaded media must contain a video track: $types", types.any { it.startsWith("video/") })
+            assertTrue("Downloaded media must contain an audio track: $types", types.any { it.startsWith("audio/") })
+        } finally {
+            extractor.release()
+        }
+    }
+
+    private fun runShell(command: String) {
+        val descriptor = instrumentation.uiAutomation.executeShellCommand(command)
+        ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes() }
+    }
+
+    private fun eventually(timeoutMs: Long, condition: () -> Boolean): Boolean {
+        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            if (condition()) return true
+            Thread.sleep(250)
+        }
+        return false
+    }
+}

@@ -60,6 +60,12 @@ android {
     }
 }
 
+// Keep real external-host tests out of routine PR emulator runs. A dedicated
+// opt-in workflow includes this source set and runs its single acceptance test.
+if (providers.gradleProperty("includeLiveSourceSmoke").orNull == "true") {
+    android.sourceSets.getByName("androidTest").java.srcDir("src/liveAndroidTest/java")
+}
+
 dependencies {
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("androidx.media3:media3-exoplayer:1.11.1")
@@ -69,5 +75,6 @@ dependencies {
     androidTestImplementation("androidx.test:core:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
 }
 
