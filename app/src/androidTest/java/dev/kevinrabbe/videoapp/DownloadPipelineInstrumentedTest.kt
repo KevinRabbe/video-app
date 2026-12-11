@@ -54,8 +54,12 @@ class DownloadPipelineInstrumentedTest {
         val payload = instrumentation.context.assets.open("smoke.mp4").use { it.readBytes() }
         LocalVideoServer(payload, "video/mp4").use { server ->
             val store = LibraryStore(app)
+            val group = store.createSeries("Batch transfer fixture")
             val manager = DownloadQueue(app, store)
-            val queueKey = manager.enqueue(server.url("test.mp4"), "Loopback test MP4", wifiOnly = false)
+            val queueKey = manager.enqueue(
+                server.url("test.mp4"), "Loopback test MP4", wifiOnly = false,
+                seriesId = group.id, seasonNumber = 2, episodeNumber = 4
+            )
             var videoId: String? = null
             try {
                 assertTrue("Download should be submitted when a queue slot is available: ${manager.snapshots().first { it.record.downloadId == queueKey }}", eventually(10_000) {
@@ -89,6 +93,9 @@ class DownloadPipelineInstrumentedTest {
                 assertTrue(store.fileFor(saved!!).isFile)
                 assertEquals(payload.size.toLong(), store.fileFor(saved).length())
                 assertEquals("mp4", MediaFileSniffer.detect(store.fileFor(saved)))
+                assertEquals(group.id, saved.seriesId)
+                assertEquals(2, saved.seasonNumber)
+                assertEquals(4, saved.episodeNumber)
                 try {
                     manager.enqueue(server.url("test.mp4"), "Duplicate completed video", wifiOnly = false)
                     fail("A video already in the offline library must not be downloaded twice")
@@ -103,6 +110,7 @@ class DownloadPipelineInstrumentedTest {
             } finally {
                 manager.cancel(queueKey)
                 videoId?.let { store.remove(it) }
+                store.removeSeries(group.id)
             }
         }
     }
