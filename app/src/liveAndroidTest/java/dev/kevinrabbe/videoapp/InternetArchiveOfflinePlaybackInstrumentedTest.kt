@@ -152,21 +152,19 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
             val playbackIntent = Intent(app, PlaybackActivity::class.java)
                 .putExtra(PlaybackActivity.EXTRA_VIDEO_ID, saved.id)
             ActivityScenario.launch<PlaybackActivity>(playbackIntent).use { scenario ->
-                val activityRef = AtomicReference<PlaybackActivity>()
-                scenario.onActivity { activityRef.set(it) }
                 assertTrue("The downloaded file should play without networking", eventually(30_000) {
-                    activityRef.get()?.findViewById<PlayerView>(R.id.playerView)?.player?.isPlaying == true
+                    playbackSnapshot(scenario).isPlaying
                 })
                 scenario.onActivity { activity -> activity.findViewById<PlayerView>(R.id.playerView).player!!.seekTo(18_000L) }
                 assertTrue("Playback should advance from the saved seek point", eventually(10_000) {
-                    (activityRef.get()?.findViewById<PlayerView>(R.id.playerView)?.player?.currentPosition ?: 0L) >= 17_000L
+                    playbackSnapshot(scenario).positionMs >= 17_000L
                 })
                 device.pressHome()
                 assertTrue("Home should enter PiP while the downloaded video plays", eventually(12_000) {
-                    activityRef.get()?.isInPictureInPictureMode == true
+                    isInPictureInPicture(scenario)
                 })
                 assertTrue("Downloaded playback should continue in PiP", eventually(5_000) {
-                    activityRef.get()?.findViewById<PlayerView>(R.id.playerView)?.player?.isPlaying == true
+                    playbackSnapshot(scenario).isPlaying
                 })
             }
             assertTrue("The playback checkpoint should be persisted", (store.find(saved.id)?.positionMs ?: 0L) >= 17_000L)
@@ -206,6 +204,23 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
         } finally {
             extractor.release()
         }
+    }
+
+    private data class PlayerSnapshot(val isPlaying: Boolean, val positionMs: Long)
+
+    private fun playbackSnapshot(scenario: ActivityScenario<PlaybackActivity>): PlayerSnapshot {
+        val result = AtomicReference<PlayerSnapshot>()
+        scenario.onActivity { activity ->
+            val player = activity.findViewById<PlayerView>(R.id.playerView).player
+            result.set(PlayerSnapshot(player?.isPlaying == true, player?.currentPosition ?: 0L))
+        }
+        return result.get()
+    }
+
+    private fun isInPictureInPicture(scenario: ActivityScenario<PlaybackActivity>): Boolean {
+        val result = AtomicReference<Boolean>()
+        scenario.onActivity { activity -> result.set(activity.isInPictureInPictureMode) }
+        return result.get()
     }
 
     private fun runShell(command: String): String {
