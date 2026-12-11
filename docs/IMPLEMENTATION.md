@@ -120,7 +120,7 @@ Android emulator CI reinstalls the debug APK after instrumentation and then perf
 
 ## Website adapter research
 
-See [SOURCE_ADAPTERS.md](SOURCE_ADAPTERS.md) for current website-link behavior and the NewPipeExtractor versus yt-dlp research. PeerTube and Internet Archive pages now resolve through public metadata APIs and offer listed progressive MP4/WebM qualities to the existing download queue. API/parser instrumentation coverage is included; live permitted-host download, offline playback, resume and PiP verification remain pending. YouTube, Aniworld and SerienStream page extraction remain unsupported.
+See [SOURCE_ADAPTERS.md](SOURCE_ADAPTERS.md) for current website-link behavior and the NewPipeExtractor versus yt-dlp research. PeerTube and Internet Archive pages resolve through public metadata APIs and offer listed progressive MP4/WebM qualities to the existing download queue. API/parser instrumentation coverage is included. `website-offline-smoke.yml` exercises a permitted CC BY Internet Archive item through Android share, quality selection, DownloadManager publication, audio/video track detection, airplane-mode playback, resume and PiP; do not claim end-to-end support until that workflow passes. YouTube, Aniworld and SerienStream page extraction remain unsupported.
 
 ## Startup CI correction, December 11
 

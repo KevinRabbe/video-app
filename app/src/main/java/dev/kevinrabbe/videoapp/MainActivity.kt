@@ -11,6 +11,8 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ArrayAdapter
+import android.widget.ListView
 import android.widget.PopupMenu
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -203,15 +205,23 @@ class MainActivity : ComponentActivity() {
             val size = variant.sizeBytes?.let { " · ${readableSize(it)}" }.orEmpty()
             "${variant.label}$size"
         }.toTypedArray()
-        AlertDialog.Builder(this)
+        val content = layoutInflater.inflate(R.layout.dialog_video_variants, null)
+        content.findViewById<TextView>(R.id.variantDetails).text =
+            "${media.source}\n${media.rightsNote}\nChoose a quality to download:"
+        val variantList = content.findViewById<ListView>(R.id.videoVariants).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_list_item_1, options)
+        }
+        val dialog = AlertDialog.Builder(this)
             .setTitle(media.title)
-            .setMessage("${media.source}\n${media.rightsNote}\n\nChoose a quality to download:")
-            .setItems(options) { _, selected ->
-                val variant = media.variants[selected]
-                enqueueDownload(variant.url, "${media.title} (${variant.label})")
-            }
+            .setView(content)
             .setNegativeButton("Cancel", null)
-            .show()
+            .create()
+        variantList.setOnItemClickListener { _, _, selected, _ ->
+            dialog.dismiss()
+            val variant = media.variants[selected]
+            enqueueDownload(variant.url, "${media.title} (${variant.label})")
+        }
+        dialog.show()
     }
 
     private fun readableSize(bytes: Long): String = when {

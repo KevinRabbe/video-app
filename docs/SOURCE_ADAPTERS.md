@@ -22,11 +22,27 @@ Keep the native Kotlin/Media3 offline library stable even if an external streami
 - It offers listed `.mp4` and `.webm` files, showing resolution when it is present in the file name/format, along with known file size and the item's licence/rights field where supplied.
 - Check the individual item's rights statement and access terms before saving.
 
-These are API-contract implementations with instrumented parser tests. A permitted live-host download and offline playback still need end-to-end verification. The site catalog in the app lists no more than ten entries and marks unimplemented sources clearly.
+The normal emulator suite covers the API parsers. The opt-in `website-offline-smoke.yml` workflow uses a real, CC BY 3.0 Internet Archive item to verify the shared-page UI, quality selection, Android DownloadManager, audio/video tracks, offline playback, resume and PiP. Run it before describing Internet Archive support as end-to-end verified. The site catalog in the app lists no more than ten entries and marks unimplemented sources clearly.
+
+## Requested sources reviewed
+
+### YouTube
+
+YouTube's [Terms of Service](https://www.youtube.com/t/terms) permit access to and personal viewing of content, but restrict downloading except where specifically enabled by the service, with prior written permission, or where applicable law permits it. The terms also restrict automated access such as scraping. Do not add a page extractor or bypass these restrictions; use YouTube's official offline feature where available. A separately authorized owner's own upload could be handled as a direct file only when the owner has a permitted download URL.
+
+### AniWorld
+
+AniWorld's [support answer about downloads](https://aniworld.to/support/frage/wie-kann-ich-eine-anime-folge-herunterladen) says the site does not provide or support downloads. The link page points to external hosts, so there is no verified, permitted combined-media download interface to integrate. Keep AniWorld page links unsupported; do not extract third-party player streams.
+
+### SerienStream (S.to)
+
+S.to's [support answer](https://serienstream.to/faqs/3851-folgen-downloaden) says the site only links streams and offers no download support. Its [terms](https://serienstream.to/nutzungsbedingungen) prohibit automated scraping/actions on the website and reproducing content without express authorization. Keep S.to page links unsupported.
+
+For all three sources, the project has not found an expressly authorized third-party page-download route that meets the owner's requirements. Unsupported status is deliberate and can change only if the rights holder/platform provides a permitted interface or test media with explicit download authorization.
 
 ## Options investigated
 
-### A. NewPipeExtractor — best lightweight candidate for a controlled spike
+### A. NewPipeExtractor — reviewed but not used for the requested sources
 
 Official repository: https://github.com/TeamNewPipe/NewPipeExtractor  
 Official releases: https://github.com/TeamNewPipe/NewPipeExtractor/releases

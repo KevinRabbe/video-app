@@ -34,8 +34,8 @@ data class VideoSite(val name: String, val status: String)
 /** Small, honest picker list; unsupported page extractors remain visibly marked as such. */
 object VideoSiteCatalog {
     val sites = listOf(
-        VideoSite("PeerTube", "Supported for public progressive MP4/WebM files with audio and video."),
-        VideoSite("Internet Archive", "Supported MP4/WebM files; check the item's rights statement."),
+        VideoSite("PeerTube", "Page resolver implemented; live-instance verification is pending."),
+        VideoSite("Internet Archive", "Page resolver implemented; live-download verification is pending. Check item rights."),
         VideoSite("Direct MP4/WebM links", "Supported."),
         VideoSite("Wikimedia Commons", "Not integrated yet; use a direct video-file link for now."),
         VideoSite("media.ccc.de", "Under evaluation."),

@@ -72,7 +72,7 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
                 assertTrue("Page title and quality picker should appear", device.wait(
                     Until.hasObject(By.textContains("Choose a quality to download")), 30_000
                 ))
-                val listSelector = UiSelector().resourceId("android:id/select_dialog_listview")
+                val listSelector = UiSelector().resourceId(app.resources.getResourceName(R.id.videoVariants))
                 val list = device.findObject(listSelector)
                 assertTrue("The quality choice list should be present", list.waitForExists(10_000))
                 val optionSelector = UiSelector().textStartsWith(selected.label)
