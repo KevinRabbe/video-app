@@ -34,6 +34,48 @@ class MediaPageResolverInstrumentedTest {
     }
 
     @Test
+    fun mediaCccOffersOnlyProgressiveVideoQualitiesForExactEvent() {
+        var requested = ""
+        val event = JSONObject()
+            .put("slug", "vcfb26-110781-eroffnungsveranstaltung")
+            .put("frontend_link", "https://media.ccc.de/v/vcfb26-110781-eroffnungsveranstaltung")
+            .put("title", "Eröffnungsveranstaltung")
+            .put("recordings", JSONArray()
+                .put(mediaCccRecording("video/mp4", "https://cdn.media.ccc.de/events/vcfb/sd.mp4", 576, 8))
+                .put(mediaCccRecording("video/webm", "https://cdn.media.ccc.de/events/vcfb/hd.webm", 1080, 29))
+                .put(mediaCccRecording("audio/mpeg", "https://cdn.media.ccc.de/events/vcfb/audio.mp3", 0, 2))
+                .put(mediaCccRecording("video/mp4", "https://elsewhere.example/video.mp4", 720, 5)))
+        val resolver = MediaPageResolver { apiUrl ->
+            requested = apiUrl
+            JSONObject().put("events", JSONArray().put(event))
+        }
+
+        val result = resolver.resolve("https://media.ccc.de/v/vcfb26-110781-eroffnungsveranstaltung") as MediaPageResolution.Found
+
+        assertEquals("https://api.media.ccc.de/public/events/search?q=vcfb26-110781-eroffnungsveranstaltung", requested)
+        assertEquals("Eröffnungsveranstaltung", result.media.title)
+        assertTrue(result.media.rightsNote.contains("licence"))
+        assertEquals(2, result.media.variants.size)
+        assertEquals(1080, result.media.variants.first().resolution)
+        assertEquals("1080p · WEBM", result.media.variants.first().label)
+        assertEquals(29L * 1024L * 1024L, result.media.variants.first().sizeBytes)
+    }
+
+    @Test
+    fun mediaCccSearchDoesNotSelectAnUnrelatedEvent() {
+        val event = JSONObject()
+            .put("slug", "different-event")
+            .put("frontend_link", "https://media.ccc.de/v/different-event")
+            .put("title", "Different event")
+            .put("recordings", JSONArray().put(mediaCccRecording("video/mp4", "https://cdn.media.ccc.de/test.mp4", 720, 5)))
+        val resolver = MediaPageResolver { JSONObject().put("events", JSONArray().put(event)) }
+
+        val result = resolver.resolve("https://app.media.ccc.de/v/requested-event")
+
+        assertTrue(result is MediaPageResolution.Unsupported)
+    }
+
+    @Test
     fun internetArchiveOffersOnlyMp4AndWebmAndShowsRights() {
         var requested = ""
         val metadata = JSONObject()
@@ -59,6 +101,7 @@ class MediaPageResolverInstrumentedTest {
     @Test
     fun catalogIsCappedAndUnsupportedSitesAreClearlyMarked() {
         assertEquals(10, VideoSiteCatalog.sites.size)
+        assertTrue(VideoSiteCatalog.sites.first { it.name == "media.ccc.de" }.status.contains("Verified"))
         assertTrue(VideoSiteCatalog.sites.first { it.name == "YouTube" }.status.contains("not supported"))
         assertTrue(VideoSiteCatalog.sites.first { it.name == "Aniworld" }.status.contains("Not supported"))
     }
@@ -87,8 +130,16 @@ class MediaPageResolverInstrumentedTest {
         assertTrue(result is MediaPageResolution.Unsupported)
     }
 
-    private fun peerTubeFile(
-        height: Int,
+    private fun mediaCccRecording(mime: String, url: String, height: Int, sizeMb: Long) =
+        JSONObject()
+            .put("mime_type", mime)
+            .put("recording_url", url)
+            .put("height", height)
+            .put("size", sizeMb)
+            .put("label", "Test recording")
+            .put("folder", "h264-sd")
+
+    private fun peerTubeFile(        height: Int,
         label: String,
         url: String,
         hasAudio: Boolean,

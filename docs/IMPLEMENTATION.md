@@ -28,7 +28,7 @@
 
 ## M3 — Site compatibility and optional UX refinements
 
-- Research legal, permitted source compatibility before adding extractors. Internet Archive is verified end-to-end for a permitted item. PeerTube has parser/API coverage but still needs a live end-to-end test. YouTube / Aniworld / SerienStream remain unsupported.
+- Research legal, permitted source compatibility before adding extractors. Internet Archive and media.ccc.de are verified end-to-end for permitted items. PeerTube has parser/API coverage but still needs a live end-to-end test. YouTube / Aniworld / SerienStream remain unsupported.
 - Site URLs typically identify pages, not direct downloadable media; test each host separately.
 - Honor DRM, licensing, and platform access restrictions. Do not promise arbitrary site support.
 - Video quality selection where sources expose it; no hidden network on playback.
@@ -120,7 +120,9 @@ Android emulator CI reinstalls the debug APK after instrumentation and then perf
 
 ## Website adapter research
 
-See [SOURCE_ADAPTERS.md](SOURCE_ADAPTERS.md) for current website-link behavior and the NewPipeExtractor versus yt-dlp research. PeerTube and Internet Archive pages resolve through public metadata APIs and offer listed progressive MP4/WebM qualities to the existing download queue. API/parser instrumentation coverage is included. `website-offline-smoke.yml` passed on Android 15 emulator in [run #14](https://github.com/KevinRabbe/video-app/actions/runs/48704490695): the permitted CC BY Internet Archive sample was shared from a browser-style intent, resolved to a title and qualities, downloaded through DownloadManager, confirmed to contain audio and video, then played with no validated Internet network, resumed, and played in PiP. Build/APK [run #51](https://github.com/KevinRabbe/video-app/actions/runs/48703202542) and full 16-test regression emulator [run #28](https://github.com/KevinRabbe/video-app/actions/runs/48703202470) also passed. YouTube, Aniworld and SerienStream page extraction remain unsupported; PeerTube still needs live end-to-end verification.
+The media.ccc.de adapter uses the public `api.media.ccc.de/public/events/search` endpoint and offers only exact event matches with direct CDN MP4/WebM progressive recordings. The event page carries the licence and the app prompts users to check it.
+
+See [SOURCE_ADAPTERS.md](SOURCE_ADAPTERS.md) for current website-link behavior and the NewPipeExtractor versus yt-dlp research. PeerTube, Internet Archive and media.ccc.de pages resolve through public metadata APIs and offer listed progressive MP4/WebM qualities to the existing download queue. The media.ccc.de resolver requires an exact event match and direct CDN-hosted recording URL; its page-specific licence reminder leaves rights verification to the user. API/parser instrumentation coverage is included. `website-offline-smoke.yml` passed on Android 15 emulator in [run #14](https://github.com/KevinRabbe/video-app/actions/runs/48704490695): the permitted CC BY Internet Archive sample was shared from a browser-style intent, resolved to a title and qualities, downloaded through DownloadManager, confirmed to contain audio and video, then played with no validated Internet network, resumed, and played in PiP. Build/APK [run #51](https://github.com/KevinRabbe/video-app/actions/runs/48703202542) and full 16-test regression emulator [run #28](https://github.com/KevinRabbe/video-app/actions/runs/48703202470) also passed. YouTube, Aniworld and SerienStream page extraction remain unsupported; PeerTube still needs live end-to-end verification.
 
 ## Startup CI correction, December 11
 

@@ -38,7 +38,7 @@ object VideoSiteCatalog {
         VideoSite("Internet Archive", "End-to-end verified with a permitted CC BY 3.0 item; check item rights."),
         VideoSite("Direct MP4/WebM links", "Supported."),
         VideoSite("Wikimedia Commons", "Not integrated yet; use a direct video-file link for now."),
-        VideoSite("media.ccc.de", "Under evaluation."),
+        VideoSite("media.ccc.de", "Verified with a permitted CC BY 4.0 video; check the event licence."),
         VideoSite("NASA video", "Direct downloads only; page-link support is not integrated."),
         VideoSite("Vimeo", "Use an official download option when available; page links are not supported."),
         VideoSite("YouTube", "Page links are not supported; use YouTube's own offline feature."),
@@ -55,7 +55,8 @@ class MediaPageResolver(
         val uri = runCatching { URI(url) }.getOrNull() ?: return false
         val host = uri.host?.lowercase()?.trimEnd('.') ?: return false
         val path = uri.path.orEmpty()
-        return isArchiveHost(host) && path.startsWith("/details/") || peerTubeVideoId(path) != null
+        return (isArchiveHost(host) && path.startsWith("/details/")) ||
+            peerTubeVideoId(path) != null || (isMediaCccHost(host) && mediaCccSlug(path) != null)
     }
 
     fun resolve(url: String): MediaPageResolution {
@@ -65,6 +66,7 @@ class MediaPageResolver(
             ?: return MediaPageResolution.Failed("The link has no valid host.")
         return when {
             isArchiveHost(host) -> resolveArchive(uri)
+            isMediaCccHost(host) && mediaCccSlug(uri.path.orEmpty()) != null -> resolveMediaCcc(uri)
             peerTubeVideoId(uri.path.orEmpty()) != null -> resolvePeerTube(uri)
             else -> MediaPageResolution.Unsupported("This page has no supported video download options yet.")
         }
@@ -113,6 +115,75 @@ class MediaPageResolver(
             MediaPageResolution.Failed(explain(error))
         }
     }
+
+    private fun resolveMediaCcc(page: URI): MediaPageResolution {
+        val slug = mediaCccSlug(page.path.orEmpty())
+            ?: return MediaPageResolution.Unsupported("Paste a media.ccc.de event page link.")
+        val endpoint = "https://api.media.ccc.de/public/events/search?q=" + URLEncoder.encode(slug, "UTF-8")
+        return try {
+            val response = fetchJson(endpoint)
+            val events = response.optJSONArray("events")
+                ?: return MediaPageResolution.Unsupported("The media.ccc.de API did not return event listings.")
+            val event = (0 until events.length()).asSequence()
+                .mapNotNull(events::optJSONObject)
+                .firstOrNull { candidate ->
+                    candidate.optString("slug") == slug || candidate.optString("frontend_link")
+                        .let { link -> runCatching { URI(link).path?.trimEnd('/')?.substringAfterLast('/') }.getOrNull() == slug }
+                } ?: return MediaPageResolution.Unsupported("That event was not found in the media.ccc.de public catalogue.")
+            val recordings = event.optJSONArray("recordings")
+                ?: return MediaPageResolution.Unsupported("This media.ccc.de event has no downloadable recordings.")
+            val variants = buildList {
+                for (i in 0 until recordings.length()) {
+                    val recording = recordings.optJSONObject(i) ?: continue
+                    val mime = recording.optString("mime_type").substringBefore(';').trim().lowercase()
+                    if (mime.isNotEmpty() && !mime.startsWith("video/")) continue
+                    val rawUrl = recording.optString("recording_url")
+                    val validUrl = (DownloadUrlValidator.validate(rawUrl) as? UrlValidation.Valid)?.url ?: continue
+                    val downloadHost = runCatching { URI(validUrl).host?.lowercase() }.getOrNull()
+                    if (!isMediaCccDownloadHost(downloadHost)) continue
+                    val extension = DownloadFilePolicy.extension(mime, validUrl) ?: continue
+                    if (extension !in setOf("mp4", "webm")) continue
+                    val height = recording.optInt("height", 0).coerceAtLeast(0)
+                    val quality = when {
+                        height > 0 -> "${height}p"
+                        recording.optString("label").isNotBlank() -> recording.optString("label").take(40)
+                        recording.optString("folder").isNotBlank() -> recording.optString("folder").replace('-', ' ').take(40)
+                        else -> "Video"
+                    }
+                    val sizeMb = recording.optLong("size", -1L).takeIf { it > 0L }
+                    val sizeBytes = sizeMb?.let { it * 1024L * 1024L }
+                    add(MediaVariant(validUrl, "$quality · ${extension.uppercase()}", height, sizeBytes))
+                }
+            }.distinctBy { it.url }
+                .sortedWith(compareByDescending<MediaVariant> { it.resolution }.thenBy { it.label })
+            if (variants.isEmpty()) {
+                MediaPageResolution.Unsupported("This media.ccc.de event has no listed progressive MP4/WebM video recordings.")
+            } else {
+                MediaPageResolution.Found(
+                    ResolvedMediaPage(
+                        title = event.optString("title").ifBlank { slug }.take(200),
+                        source = "media.ccc.de",
+                        rightsNote = "Check the individual event page licence; ask the organizers if no licence is shown.",
+                        variants = variants
+                    )
+                )
+            }
+        } catch (error: Exception) {
+            MediaPageResolution.Failed(explain(error))
+        }
+    }
+
+    private fun mediaCccSlug(path: String): String? {
+        val segments = path.trim('/').split('/')
+        return segments.getOrNull(1)?.takeIf {
+            segments.size == 2 && segments.firstOrNull() == "v" && it.isNotBlank()
+        }
+    }
+
+    private fun isMediaCccHost(host: String) = host == "media.ccc.de" || host == "app.media.ccc.de"
+
+    private fun isMediaCccDownloadHost(host: String?): Boolean =
+        host == "cdn.media.ccc.de" || host?.matches(Regex("cdn[0-9]+\\.media\\.ccc\\.de")) == true
 
     private fun resolveArchive(page: URI): MediaPageResolution {
         val identifier = page.path.orEmpty().removePrefix("/details/").substringBefore('/')

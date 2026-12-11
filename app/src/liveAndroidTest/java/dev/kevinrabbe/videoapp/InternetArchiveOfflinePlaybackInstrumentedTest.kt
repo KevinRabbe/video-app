@@ -38,6 +38,7 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device by lazy { UiDevice.getInstance(instrumentation) }
     private val pageUrl = "https://archive.org/details/BigBuckBunny_328"
+    private val mediaCccPageUrl = "https://media.ccc.de/v/vcfb26-110781-eroffnungsveranstaltung"
     private val peerTubePageUrl = "https://framatube.org/videos/watch/9c9de5e8-0a1e-484a-b099-e80766180a6d"
 
     @Test
@@ -198,6 +199,51 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
         }
     }
 
+
+    @Test
+    fun permittedMediaCccPageOffersQualityAndDownloadsPlayableFile() {
+        val resolution = MediaPageResolver().resolve(mediaCccPageUrl)
+        assertTrue("media.ccc.de page should resolve: $resolution", resolution is MediaPageResolution.Found)
+        val media = (resolution as MediaPageResolution.Found).media
+        assertTrue("Expected the public event title", media.title.contains("Eröffnungsveranstaltung", ignoreCase = true))
+        assertTrue("The event-specific licence reminder should be shown", media.rightsNote.contains("licence", ignoreCase = true))
+        val selected = media.variants
+            .filter { DownloadFilePolicy.extension(null, it.url) == "mp4" }
+            .filter { it.sizeBytes != null && it.sizeBytes in 1_000_000L..15_000_000L }
+            .minByOrNull { it.sizeBytes!! }
+        assertNotNull("A small MP4 quality should be listed for the CC BY 4.0 sample", selected)
+
+        val store = LibraryStore(app)
+        val queue = DownloadQueue(app, store)
+        val chosen = selected!!
+        val initialIds = store.all().map { it.id }.toSet()
+        val queueKey = queue.enqueue(chosen.url, media.title, wifiOnly = false)
+        var videoId: String? = null
+        try {
+            assertTrue("The permitted media.ccc.de MP4 should finish downloading", eventually(180_000) {
+                val item = store.all().firstOrNull {
+                    it.id !in initialIds && it.sourceUrlHash == DownloadUrlIdentity.key(chosen.url)
+                }
+                if (item != null) {
+                    videoId = item.id
+                    return@eventually true
+                }
+                val failed = queue.snapshots().firstOrNull {
+                    it.record.downloadId == queueKey && it.state == DownloadState.FAILED
+                }
+                if (failed != null) throw AssertionError("media.ccc.de transfer failed: ${failed.detail}")
+                false
+            })
+            val saved = store.find(videoId!!)!!
+            val file = store.fileFor(saved)
+            assertTrue("The downloaded media.ccc.de file should be present", file.isFile)
+            assertEquals("mp4", MediaFileSniffer.detect(file))
+            assertHasAudioAndVideo(file)
+        } finally {
+            queue.cancel(queueKey)
+            videoId?.let { runCatching { store.remove(it) } }
+        }
+    }
 
     @Test
     fun publicPeerTubePageDownloadsItsPermittedAudioVideoFile() {

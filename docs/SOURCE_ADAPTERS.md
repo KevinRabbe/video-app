@@ -8,6 +8,13 @@ Keep the native Kotlin/Media3 offline library stable even if an external streami
 
 ## Implemented website links
 
+### media.ccc.de
+
+- The app searches the official public event JSON API for the exact page slug and reads that event's recordings.
+- It offers only direct CDN-hosted progressive MP4/WebM recordings, ordered by reported height, with sizes when supplied. Audio-only files and off-site URLs are excluded.
+- The site offers direct file downloads, but each event has its own licence. The UI reminds the user to check the event page; ask organizers if no licence is shown.
+- Live Android smoke coverage uses the 2-minute `vcfb26-110781-eroffnungsveranstaltung` event, whose page identifies CC BY 4.0, selects a small MP4 quality, downloads it through Android DownloadManager, and checks its audio/video tracks.
+
 ### PeerTube
 
 - The app requests the same instance's documented `/api/v1/videos/{id}` metadata endpoint for `/videos/watch/{id}` and `/w/{shortId}` pages.
@@ -22,7 +29,7 @@ Keep the native Kotlin/Media3 offline library stable even if an external streami
 - It offers listed `.mp4` and `.webm` files, showing resolution when it is present in the file name/format, along with known file size and the item's licence/rights field where supplied.
 - Check the individual item's rights statement and access terms before saving.
 
-The normal emulator suite covers the API parsers. The opt-in `website-offline-smoke.yml` workflow used a real, CC BY 3.0 Internet Archive item to verify Android Share, extracted title and qualities, quality selection, Android DownloadManager, audio/video tracks, no validated Internet connection, offline playback, resume and PiP. [Run #14 passed](https://github.com/KevinRabbe/video-app/actions/runs/48704490695), so Internet Archive page links are end-to-end verified for that permitted item. Check each item's rights before saving; the workflow is not a blanket authorization for every Archive file. The app's source view lists ten entries and marks unimplemented or unverified sources clearly.
+The normal emulator suite covers the API parsers. The opt-in `website-offline-smoke.yml` workflow verifies a permitted media.ccc.de CC BY 4.0 event and a real, CC BY 3.0 Internet Archive item to verify Android Share, extracted title and qualities, quality selection, Android DownloadManager, audio/video tracks, no validated Internet connection, offline playback, resume and PiP. [Run #14 passed](https://github.com/KevinRabbe/video-app/actions/runs/48704490695), so Internet Archive page links are end-to-end verified for that permitted item. Check each item's rights before saving; the workflow is not a blanket authorization for every Archive file. The app's source view lists ten entries and marks unimplemented or unverified sources clearly.
 
 ## Requested sources reviewed
 
@@ -85,7 +92,7 @@ Current supported flow:
 
 ## Next validation gates
 
-1. Verify a live PeerTube instance end-to-end with a permitted combined audio/video file.
+1. Verify a live PeerTube instance end-to-end with a permitted combined audio/video file (the current Framatube host is not resolvable in the CI runner).
 2. Verify an Internet Archive item without a combined file, transient metadata failures, retry, and host updates do not affect direct downloads or saved media.
 3. Confirm the verified Archive flow on a physical phone when one is available.
 4. Review the item's licence and source terms before each download. Never bypass DRM, login, or other access controls.
