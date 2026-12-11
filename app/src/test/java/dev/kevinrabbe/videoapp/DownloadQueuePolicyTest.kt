@@ -12,7 +12,7 @@ class DownloadQueuePolicyTest {
     @Test fun startsOnlyAvailableSlotsInSavedQueueOrder() {
         val queue = listOf(record(-3, 2), record(-1, 0), record(-2, 1), record(-4, 3, 44), record(-5, 4, failure = "failed"))
         assertEquals(listOf(-1L, -2L), DownloadQueuePolicy.waitingKeys(queue, activeCount = 0, limit = 2))
-        assertEquals(listOf(-3L), DownloadQueuePolicy.waitingKeys(queue, activeCount = 1, limit = 2))
+        assertEquals(listOf(-1L), DownloadQueuePolicy.waitingKeys(queue, activeCount = 1, limit = 2))
         assertEquals(emptyList<Long>(), DownloadQueuePolicy.waitingKeys(queue, activeCount = 3, limit = 2))
     }
 

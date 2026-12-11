@@ -2,6 +2,7 @@ package dev.kevinrabbe.videoapp
 
 import android.app.DownloadManager
 import java.net.URI
+import java.security.MessageDigest
 
 object DownloadUrlValidator {
     fun validate(input: String): UrlValidation {
@@ -56,6 +57,12 @@ object DownloadFilePolicy {
             .trim().take(200)
         return safe.ifBlank { "Downloaded video" }
     }
+}
+
+/** Stable exact-link duplicate key without keeping a signed source URL in the library index forever. */
+object DownloadUrlIdentity {
+    fun key(url: String): String = MessageDigest.getInstance("SHA-256").digest(url.toByteArray(Charsets.UTF_8))
+        .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
 }
 
 enum class DownloadState { QUEUED, RUNNING, PAUSED, COMPLETE, FAILED }

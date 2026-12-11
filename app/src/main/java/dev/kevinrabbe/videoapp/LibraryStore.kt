@@ -18,7 +18,7 @@ data class StoredVideo(
     val sizeBytes: Long,
     val positionMs: Long,
     val durationMs: Long,
-    val sourceUrl: String? = null
+    val sourceUrlHash: String? = null
 )
 
 /** Display labels are metadata only; never use them as paths. */
@@ -122,7 +122,7 @@ class LibraryStore(private val context: Context) {
 
         val safeName = displayName.filterNot { it.isISOControl() || it == '/' || it == '\\' }
             .trim().take(200).ifBlank { "Downloaded video" }
-        val record = StoredVideo(id, safeName, destination.name, destination.length(), 0L, 0L, sourceUrl)
+        val record = StoredVideo(id, safeName, destination.name, destination.length(), 0L, 0L, sourceUrl?.let(DownloadUrlIdentity::key))
         // If a process dies after rename but before indexing, the finished file remains
         // available for re-indexing when the DownloadManager completion is rediscovered.
         writeIndex(readIndex().filterNot { it.id == id } + record)
@@ -182,7 +182,7 @@ class LibraryStore(private val context: Context) {
                 sizeBytes = item.getLong("sizeBytes"),
                 positionMs = item.optLong("positionMs", 0L),
                 durationMs = item.optLong("durationMs", 0L),
-                sourceUrl = item.opt("sourceUrl") as? String
+                sourceUrlHash = item.opt("sourceUrlHash") as? String
             )
         }
     }
@@ -197,7 +197,7 @@ class LibraryStore(private val context: Context) {
                 put("sizeBytes", item.sizeBytes)
                 put("positionMs", item.positionMs)
                 put("durationMs", item.durationMs)
-                put("sourceUrl", item.sourceUrl)
+                put("sourceUrlHash", item.sourceUrlHash)
             })
         }
         val contents = JSONObject().put("videos", videos).toString().toByteArray(Charsets.UTF_8)

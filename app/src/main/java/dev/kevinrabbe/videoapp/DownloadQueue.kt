@@ -67,8 +67,8 @@ class DownloadQueue(context: Context, private val library: LibraryStore) {
             val available = StatFs(stagingDir.absolutePath).availableBytes
             if (!DownloadQueuePolicy.hasEnoughFreeSpace(available)) throw IOException("Free at least 16 MB of space before downloading")
             val current = records()
-            if (current.any { it.url.equals(url, ignoreCase = true) } ||
-                library.all().any { it.sourceUrl?.equals(url, ignoreCase = true) == true }
+            if (current.any { it.url == url } ||
+                library.all().any { it.sourceUrlHash == DownloadUrlIdentity.key(url) }
             ) {
                 throw IOException("This link is already in the download list.")
             }
