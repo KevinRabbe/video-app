@@ -168,3 +168,31 @@ Emulator run #11 executed all 9 Android instrumentation tests with zero failures
 - Filename suggestions recognize common `S01E02` and `1x02` patterns. Series episodes can be sorted numerically. Library search includes titles and series names, with watched, unwatched, in-progress and Continue Watching views plus newest/title/size/episode sorts.
 - Video thumbnails are generated from local files and cached in app-private storage; playback never depends on thumbnail availability.
 - Unit coverage exercises filename suggestions, status filters, series-name search and numeric ordering. Emulator coverage exercises series assignment/editing/removal and verifies removing a group preserves the video file, plus local thumbnail generation/cache loading. CI passed: the Android debug build and JVM tests passed in [build run #69](https://github.com/KevinRabbe/video-app/actions/runs/48806856614), and [Android emulator run #46](https://github.com/KevinRabbe/video-app/actions/runs/48806856570) passed all 19 instrumented tests (0 skipped, 0 failed), including queue promotion after invalid media rejection.
+
+
+## Milestone 4 — playback conveniences (verified December 11, 2026)
+
+- External SRT and VTT files selected through Android's document picker are copied into app-private storage, so playback does not depend on continued access to the original document URI. They can be removed from the playback options menu.
+- Media3 embedded/external subtitle and audio tracks can be selected from playback options. Playback speed options range from 0.5× to 2×.
+- Double-tapping the left or right side seeks backward or forward. The interval is user-selectable from 5 to 60 seconds and persists in preferences.
+- A sleep timer offers Off, 15, 30, 45 or 60 minutes. Its deadline survives Activity recreation.
+- At end-of-file, playback advances to the next downloaded episode with numeric season/episode metadata in the same series. Unnumbered videos and videos without a series stop normally.
+- Existing saved-position recovery, PiP and native Android brightness/volume controls remain in place.
+- Numeric next-episode policy has JVM coverage. Build [run #77](https://github.com/KevinRabbe/video-app/actions/runs/48812245864) passed and uploaded an installable debug APK; Android 15 emulator [run #54](https://github.com/KevinRabbe/video-app/actions/runs/48812245811) passed the full regression suite. The prior M4 implementation also passed [build #74](https://github.com/KevinRabbe/video-app/actions/runs/48809961818) and [emulator #51](https://github.com/KevinRabbe/video-app/actions/runs/48809962042).
+- External SRT/VTT rendering, double-tap gesture behavior and audio-track switching still need direct on-device/manual verification; CI checks compile and regressions, not those interactive playback controls.
+
+## Milestone 5 — batch downloads and optional cleanup (verified December 11, 2026)
+
+- Batch entry accepts up to 50 direct HTTP/HTTPS MP4/WebM links, one per line; a title can be supplied as `URL | title`. Each link is queued independently, so the existing concurrency limit, per-download unmetered preference, cancellation, retry, duplicate checks and progress rows continue to apply.
+- Batch items can be assigned to an existing series and given a season plus starting episode number. Filename suggestions take precedence when a line contains recognized episode metadata. Queue records persist series/episode metadata and completed downloads publish it into the library.
+- Website page adapters currently resolve one item at a time; they do not expose permitted episode lists to batch mode. Batch therefore accepts direct media links only and does not scrape playlists or bypass access controls.
+- Watched-video cleanup is disabled by default. The user can opt into 7, 30 or 90 days; only watched, expired, unprotected videos are removed. A per-video protection toggle always wins. The app checks cleanup when returning to the main screen.
+- Android emulator [run #63](https://github.com/KevinRabbe/video-app/actions/runs/48815131342) passed all 20 instrumented tests, including retention cleanup protection and episode metadata surviving download publication. Android build [run #86](https://github.com/KevinRabbe/video-app/actions/runs/48815131513) passed JVM tests and APK compilation. Its installable debug APK is the latest build artifact at that checkpoint.
+- Batch dialog interaction and a real series of remote files remain suitable for manual device verification; CI covers queue integration and metadata publication against a local permitted test fixture.
+
+## Milestone 6 — personal installation (partially prepared; owner-dependent verification remains)
+
+- The repository already has an opt-in personal release signing workflow that reads the owner's keystore only from GitHub Actions secrets, checks the APK certificate and assigns increasing version codes. No signing material is stored in this repository.
+- Regular CI provides an installable debug APK, not a stable upgrade APK. A successful build without the private secrets does not verify personal release signing.
+- Remaining owner-dependent checks: configure the private signing secrets, run the signed-release workflow, install two same-key signed APK versions over one another on a physical phone, and verify offline videos/library state remain after the update. A physical phone is not available in this CI workspace.
+- Until those checks are done, use CI debug APKs for testing only and keep valuable downloaded videos off the app installation; see [INSTALLATION.md](INSTALLATION.md).
