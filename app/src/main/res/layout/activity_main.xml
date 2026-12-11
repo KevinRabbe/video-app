@@ -55,6 +55,18 @@
         android:text="@string/save_offline" />
 
     <Button
+        android:id="@+id/addBatch"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/add_batch" />
+
+    <Button
+        android:id="@+id/cleanupSettings"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/cleanup_off" />
+
+    <Button
         android:id="@+id/createSeries"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
