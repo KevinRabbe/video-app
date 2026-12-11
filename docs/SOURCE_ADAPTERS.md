@@ -99,7 +99,7 @@ Current supported flow:
 
 ## Next validation gates
 
-1. Verify a live PeerTube instance end-to-end with a permitted combined audio/video file (the current Framatube host is not resolvable in the CI runner).
+1. Verify a live PeerTube instance end-to-end with a permitted combined audio/video file. The smoke-test target is now PeerTube's project-linked demo video on its documented stable demo instance, but CI still could not resolve `peertube.cpy.re` in run #26; live PeerTube support remains unverified.
 2. Verify an Internet Archive item without a combined file, transient metadata failures, retry, and host updates do not affect direct downloads or saved media.
 3. Confirm the verified Archive flow on a physical phone when one is available.
 4. Review the item's licence and source terms before each download. Never bypass DRM, login, or other access controls.
