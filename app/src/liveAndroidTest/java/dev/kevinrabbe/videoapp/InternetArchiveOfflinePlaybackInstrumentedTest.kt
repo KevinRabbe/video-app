@@ -40,7 +40,7 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
     private val pageUrl = "https://archive.org/details/BigBuckBunny_328"
     private val mediaCccPageUrl = "https://media.ccc.de/v/vcfb26-110781-eroffnungsveranstaltung"
     private val commonsPageUrl = "https://commons.wikimedia.org/wiki/File:Video-1564524973.webm"
-    private val peerTubePageUrl = "https://peertube.cpy.re/videos/watch/da2b08d4-a242-4170-b32a-4ec8cbdca701"
+    private val peerTubePageUrl = "https://video.blender.org/w/iygRfowm4LCib1iWnoa5Jd"
 
     @Test
     fun sharedPermittedPageCanBeDownloadedAndPlayedWithNetworkingOff() {
@@ -299,8 +299,8 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
         }
         assertTrue("Public PeerTube page should resolve: $resolution", resolution is MediaPageResolution.Found)
         val media = (resolution as MediaPageResolution.Found).media
-        assertTrue("PeerTube title should come from public metadata", media.title.contains("PeerTube demo with Mastodon", ignoreCase = true))
-        assertTrue("PeerTube source should remain identifiable", media.source.contains("peertube.cpy.re", ignoreCase = true))
+        assertTrue("PeerTube title should come from public metadata", media.title.contains("Blender 4.4", ignoreCase = true))
+        assertTrue("PeerTube source should remain identifiable", media.source.contains("video.blender.org", ignoreCase = true))
         assertTrue("The app should remind the user to check the licence", media.rightsNote.contains("licence", ignoreCase = true))
 
         val selected = media.variants
