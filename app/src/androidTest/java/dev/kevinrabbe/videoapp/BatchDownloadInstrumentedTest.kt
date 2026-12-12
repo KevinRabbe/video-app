@@ -20,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.Closeable
+import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.SocketException
@@ -171,7 +172,7 @@ class BatchDownloadInstrumentedTest {
 
     private fun enterBatch(text: String) {
         val input = device.wait(Until.findObject(By.res(app.packageName, "batchLinks")), 5_000)
-            ?: throw AssertionError("Batch URL field was not shown")
+            ?: throw AssertionError("Batch URL field was not shown. ${batchUiDiagnostic()}")
         input.text = text
         if (isSoftKeyboardShown()) {
             device.pressBack()
@@ -197,6 +198,18 @@ class BatchDownloadInstrumentedTest {
         softKeyboardState().let { it.contains("mInputShown=true") || it.contains("mShowRequested=true") }
 
     private fun softKeyboardState(): String = device.executeShellCommand("dumpsys input_method")
+
+    private fun batchUiDiagnostic(): String {
+        val hierarchy = File(app.cacheDir, "batch-window.xml")
+        val dump = runCatching {
+            device.dumpWindowHierarchy(hierarchy)
+            hierarchy.readText().takeLast(6_000)
+        }.getOrElse { "Unable to dump UI hierarchy: ${it.message}" }
+        val window = runCatching {
+            device.executeShellCommand("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'").takeLast(1_000)
+        }.getOrElse { "Unable to read focused window: ${it.message}" }
+        return "package=${device.currentPackageName}; focusedWindow=$window; hierarchy=$dump"
+    }
 
     private fun setResolver(activity: MainActivity, resolver: MediaPageLinkResolver) {
         MainActivity::class.java.getDeclaredField("pageResolver").run {
@@ -284,3 +297,4 @@ class BatchDownloadInstrumentedTest {
         }
     }
 }
+
