@@ -57,10 +57,9 @@ jobs:
           script: |
             set -euo pipefail
             chmod +x gradlew
-            ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PincludeLiveSourceSmoke=true --stacktrace
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             if [ -n "${TEST_METHOD:-}" ]; then ./gradlew :app:connectedDebugAndroidTest -PincludeLiveSourceSmoke=true "-Pandroid.testInstrumentationRunnerArguments.class=dev.kevinrabbe.videoapp.InternetArchiveOfflinePlaybackInstrumentedTest#${TEST_METHOD}" --stacktrace; else ./gradlew :app:connectedDebugAndroidTest -PincludeLiveSourceSmoke=true -Pandroid.testInstrumentationRunnerArguments.class=dev.kevinrabbe.videoapp.InternetArchiveOfflinePlaybackInstrumentedTest --stacktrace; fi
+      - name: Upload source smoke reports
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: website-offline-smoke-reports
