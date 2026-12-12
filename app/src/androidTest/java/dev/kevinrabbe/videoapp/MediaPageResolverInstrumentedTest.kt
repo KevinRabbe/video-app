@@ -47,6 +47,48 @@ class MediaPageResolverInstrumentedTest {
     }
 
     @Test
+    fun peerTubeUsesPermittedCombinedFilesFromStreamingPlaylist() {
+        val playlistFiles = JSONArray()
+            .put(JSONObject()
+                .put("height", 1080)
+                .put("hasVideo", true)
+                .put("hasAudio", true)
+                .put("size", 8_000_000L)
+                .put("fileUrl", "https://tube.example/static/1080-fragmented.mp4")
+                .put("fileDownloadUrl", "https://tube.example/download/1080-fragmented.mp4"))
+            .put(JSONObject()
+                .put("height", 720)
+                .put("hasVideo", true)
+                .put("hasAudio", false)
+                .put("size", 6_000_000L)
+                .put("fileDownloadUrl", "https://tube.example/download/video-only.mp4"))
+            .put(JSONObject()
+                .put("height", 480)
+                .put("hasVideo", true)
+                .put("hasAudio", true)
+                .put("size", 2_000_000L)
+                .put("fileDownloadUrl", "https://tube.example/download/480-fragmented.webm"))
+        val metadata = JSONObject()
+            .put("name", "Permitted PeerTube fixture")
+            .put("licence", 1)
+            .put("downloadEnabled", true)
+            .put("files", JSONArray())
+            .put("streamingPlaylists", JSONArray().put(JSONObject().put("files", playlistFiles)))
+
+        val result = MediaPageResolver { metadata }.resolve(
+            "https://tube.example/videos/watch/123e4567-e89b-12d3-a456-426614174000"
+        ) as MediaPageResolution.Found
+
+        assertEquals("Permitted PeerTube fixture", result.media.title)
+        assertEquals(2, result.media.variants.size)
+        assertEquals(1080, result.media.variants.first().resolution)
+        assertEquals("1080p · MP4", result.media.variants.first().label)
+        assertEquals("https://tube.example/download/1080-fragmented.mp4", result.media.variants.first().url)
+        assertTrue("A video-only file must not be offered as a playable download",
+            result.media.variants.none { it.url.endsWith("video-only.mp4") })
+    }
+
+    @Test
     fun mediaCccOffersOnlyProgressiveVideoQualitiesForExactEvent() {
         var requested = ""
         val event = JSONObject()

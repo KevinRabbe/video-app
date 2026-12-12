@@ -90,13 +90,25 @@ class MediaPageResolver(
             if (!data.optBoolean("downloadEnabled", false)) {
                 return MediaPageResolution.Unsupported("This PeerTube video or instance does not allow downloads.")
             }
-            val files = data.optJSONArray("files")
-                ?: return MediaPageResolution.Unsupported("This PeerTube instance does not list downloadable files.")
+            val files = buildList {
+                data.optJSONArray("files")?.let { directFiles ->
+                    for (i in 0 until directFiles.length()) directFiles.optJSONObject(i)?.let(::add)
+                }
+                data.optJSONArray("streamingPlaylists")?.let { playlists ->
+                    for (i in 0 until playlists.length()) {
+                        playlists.optJSONObject(i)?.optJSONArray("files")?.let { playlistFiles ->
+                            for (i in 0 until playlistFiles.length()) playlistFiles.optJSONObject(i)?.let(::add)
+                        }
+                    }
+                }
+            }
+            if (files.isEmpty()) {
+                return MediaPageResolution.Unsupported("This PeerTube instance does not list downloadable files.")
+            }
             val variants = buildList {
-                for (i in 0 until files.length()) {
-                    val file = files.optJSONObject(i) ?: continue
+                for (file in files) {
                     val resolution = file.optJSONObject("resolution")
-                    val height = resolution?.optInt("id", 0) ?: 0
+                    val height = resolution?.optInt("id", 0)?.takeIf { it > 0 } ?: file.optInt("height", 0)
                     // Only offer ready-to-play progressive files; never create a broken video-only save.
                     if (height <= 0 || !file.optBoolean("hasVideo", false) || !file.optBoolean("hasAudio", false)) continue
                     val fileUrl = file.optString("fileDownloadUrl").ifBlank { file.optString("fileUrl") }
