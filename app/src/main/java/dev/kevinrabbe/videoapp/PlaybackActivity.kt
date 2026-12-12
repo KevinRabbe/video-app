@@ -13,7 +13,6 @@ import android.os.Bundle
 import android.util.Rational
 import android.view.GestureDetector
 import android.view.MotionEvent
-import android.graphics.Rect
 import android.view.View
 import android.widget.Button
 import android.widget.Toast
@@ -91,11 +90,13 @@ class PlaybackActivity : ComponentActivity() {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (this::playerView.isInitialized && player != null) {
-            val playerBounds = Rect()
             val location = IntArray(2)
             playerView.getLocationOnScreen(location)
-            val insidePlayer = playerView.getGlobalVisibleRect(playerBounds) &&
-                playerBounds.contains(event.rawX.toInt(), event.rawY.toInt())
+            val localX = event.rawX - location[0]
+            val localY = event.rawY - location[1]
+            val insidePlayer = playerView.isShown &&
+                localX >= 0f && localX < playerView.width &&
+                localY >= 0f && localY < playerView.height
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                 trackingSeekGesture = insidePlayer
             }
