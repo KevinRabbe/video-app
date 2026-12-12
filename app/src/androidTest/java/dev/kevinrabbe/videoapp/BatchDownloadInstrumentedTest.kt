@@ -105,6 +105,82 @@ class BatchDownloadInstrumentedTest {
     }
 
     @Test
+    fun queueItemSurvivesProcessRestart() {
+        val stage = InstrumentationRegistry.getArguments().getString("queueRestartStage")
+        val restartPrefs = app.getSharedPreferences("queue_restart_instrumentation", Context.MODE_PRIVATE)
+        val queue = DownloadQueue(app, store)
+        val url = "http://127.0.0.1:1/process-restart.mp4"
+        val title = "Process restart fixture"
+
+        fun hasQueuedItem(): Boolean = queue.snapshots().any { it.record.url == url }
+        fun progressVisible(activity: MainActivity): Boolean {
+            val summary = activity.findViewById<TextView>(R.id.queueProgressSummary)
+            return summary.isShown && summary.text.contains("Queue: 1 videos")
+        }
+
+        when (stage) {
+            "prepare" -> {
+                clearQueue()
+                restartPrefs.edit().clear().commit()
+                val originalProcessId = AtomicReference<Int>()
+                ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                    scenario.onActivity { originalProcessId.set(android.os.Process.myPid()) }
+                    queue.enqueue(url, title, false, null, null, null)
+                    assertTrue("The queue fixture should be persisted before the process is stopped",
+                        eventuallyOnInstrumentationThread(10_000) { hasQueuedItem() })
+                    assertTrue("The original app process ID should be recorded",
+                        restartPrefs.edit().putString("url", url)
+                            .putInt("pid", originalProcessId.get() ?: -1).commit())
+                }
+            }
+            "verify" -> {
+                val expectedUrl = restartPrefs.getString("url", null)
+                    ?: throw AssertionError("The process-restart fixture marker was not saved")
+                val expectedProcessId = restartPrefs.getInt("pid", -1)
+                val activity = AtomicReference<MainActivity>()
+                val currentProcessId = AtomicReference<Int>()
+                try {
+                    ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                        scenario.onActivity {
+                            activity.set(it)
+                            currentProcessId.set(android.os.Process.myPid())
+                        }
+                        assertTrue("The app process should have restarted before verification",
+                            expectedProcessId > 0 && currentProcessId.get() != expectedProcessId)
+                        assertTrue("The queued item should be restored from persistent state",
+                            eventuallyOnInstrumentationThread(10_000) {
+                                queue.snapshots().any { it.record.url == expectedUrl }
+                            })
+                        assertTrue("Aggregate queue progress should reappear after process restart",
+                            eventually(10_000) { activity.get()?.let(::progressVisible) == true })
+                    }
+                } finally {
+                    clearQueue()
+                    restartPrefs.edit().clear().commit()
+                }
+            }
+            else -> {
+                clearQueue()
+                restartPrefs.edit().clear().commit()
+                try {
+                    queue.enqueue(url, title, false, null, null, null)
+                    assertTrue("The queued item should be stored before Activity recreation",
+                        eventuallyOnInstrumentationThread(10_000) { hasQueuedItem() })
+                    val activity = AtomicReference<MainActivity>()
+                    ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                        scenario.onActivity { activity.set(it) }
+                        assertTrue("Queue progress should be visible after a fresh Activity launch",
+                            eventually(10_000) { activity.get()?.let(::progressVisible) == true })
+                    }
+                } finally {
+                    clearQueue()
+                    restartPrefs.edit().clear().commit()
+                }
+            }
+        }
+    }
+
+    @Test
     fun batchCancellationAndPartialFailuresDoNotBlockUniqueDownloads() {
         val payload = instrumentation.context.assets.open("smoke.mp4").use { it.readBytes() }
         GatedVideoServer(payload).use { server ->
@@ -153,18 +229,17 @@ class BatchDownloadInstrumentedTest {
                     assertTrue("The local server should receive the one accepted unique URL", server.awaitFirstRequest(10, TimeUnit.SECONDS))
 
                     scenario.close()
-                    device.executeShellCommand("am force-stop ${app.packageName}")
                     val relaunched = instrumentation.startActivitySync(
                         Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     ) as MainActivity
                     try {
-                        assertTrue("Aggregate queue progress should be rebuilt from persisted queue state after process restart",
+                        assertTrue("Aggregate queue progress should be rebuilt from persisted queue state after Activity recreation",
                             eventually(10_000) {
                                 val summary = relaunched.findViewById<TextView>(R.id.queueProgressSummary)
                                 summary.isShown && summary.text.contains("Queue: 1 videos")
                             })
                         server.releaseResponse()
-                        assertTrue("The confirmed item should finish after the process restarts", eventually(20_000) {
+                        assertTrue("The confirmed item should finish after the Activity is recreated", eventually(20_000) {
                             store.all().any { it.id !in beforeIds && it.sourceUrlHash == DownloadUrlIdentity.key(directUrl) }
                         })
                     } finally {
