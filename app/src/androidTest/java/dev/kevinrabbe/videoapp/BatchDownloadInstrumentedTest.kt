@@ -24,6 +24,7 @@ import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.SocketException
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -185,7 +186,8 @@ class BatchDownloadInstrumentedTest {
     }
 
     private fun click(text: String) {
-        val button = device.wait(Until.findObject(By.text(text)), 5_000)
+        val button = device.wait(Until.findObject(By.text(text)), 1_000)
+            ?: device.wait(Until.findObject(By.text(text.uppercase(Locale.ROOT))), 5_000)
             ?: throw AssertionError("Expected dialog control '$text' was not shown. ${batchUiDiagnostic()}")
         button.click()
         device.waitForIdle()
