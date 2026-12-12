@@ -1,8 +1,14 @@
 name: Android debug build
 on:
   push:
+    branches:
+      - main
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: android-debug-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -21,8 +27,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
-      - name: Unit tests and APK
-        run: gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+      - name: Unit tests and debug/release APK compilation
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease --stacktrace
       - uses: actions/upload-artifact@v4
         if: success()
         with:

@@ -25,10 +25,23 @@
             android:text="@string/close" />
 
         <Button
+            android:id="@+id/rotateVideo"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/landscape" />
+
+        <Button
+            android:id="@+id/playbackMore"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/playback_options" />
+
+        <Button
             android:id="@+id/enterPip"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/pip" />
+            android:text="@string/pip"
+            android:contentDescription="@string/pip_accessibility" />
     </LinearLayout>
 </FrameLayout>
 
