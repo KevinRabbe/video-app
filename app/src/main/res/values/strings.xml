@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Offline Video</string>
+    <string name="library">Offline library</string>
+    <string name="import_video">Import a video file</string>
+    <string name="empty_library">No videos yet. Import a local video to try offline playback.</string>
+    <string name="loading_library">Loading offline library…</string>
+    <string name="pip">PiP</string>
+    <string name="pip_accessibility">Picture in Picture</string>
+    <string name="landscape">Landscape</string>
+    <string name="follow_orientation">Auto rotate</string>
+    <string name="add_batch">Add multiple direct video links…</string>
+    <string name="cleanup_off">Watched video cleanup: off</string>
+    <string name="playback_options">More</string>
+    <string name="audio_tracks">Audio tracks</string>
+    <string name="subtitle_tracks">Subtitle tracks</string>
+    <string name="load_subtitles">Load external subtitles</string>
+    <string name="remove_subtitles">Remove external subtitles</string>
+    <string name="playback_speed">Playback speed</string>
+    <string name="seek_interval">Double-tap seek interval</string>
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="close">Close</string>
+    <string name="url_hint">Paste a direct MP4 or WebM URL</string>
+    <string name="save_offline">Save for offline</string>
+    <string name="wifi_only_downloads">Unmetered connections only (usually Wi-Fi)</string>
+    <string name="downloads">Downloads</string>
+    <string name="video_sources">Video sites and support</string>
+</resources>
+
