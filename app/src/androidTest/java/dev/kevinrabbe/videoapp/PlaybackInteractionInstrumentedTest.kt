@@ -385,10 +385,11 @@ class PlaybackInteractionInstrumentedTest {
         val x = view.width * (if (rightSide) 0.75f else 0.25f)
         val y = view.height / 2f
         val downTime = SystemClock.uptimeMillis()
-        val delegate = PlaybackActivity::class.java.getDeclaredField("seekGestures\\$delegate").run {
-            isAccessible = true
-            get(activity) as Lazy<GestureDetector>
-        }
+        val delegate = PlaybackActivity::class.java.declaredFields
+            .first { it.name.startsWith("seekGestures") }.run {
+                isAccessible = true
+                get(activity) as Lazy<GestureDetector>
+            }
         val detector = delegate.value
         fun dispatch(action: Int, offsetMs: Long) {
             val event = MotionEvent.obtain(downTime, downTime + offsetMs, action, x, y, 0)
