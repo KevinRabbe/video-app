@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.util.Rational
 import android.view.GestureDetector
 import android.view.MotionEvent
+import android.graphics.Rect
 import android.view.View
 import android.widget.Button
 import android.widget.Toast
@@ -53,6 +54,7 @@ class PlaybackActivity : ComponentActivity() {
     private var videoAspectRatio = Rational(16, 9)
     private var manualLandscape = false
     private var sleepEndTimeMs = 0L
+    private var trackingSeekGesture = false
     private val sleepHandler = Handler(Looper.getMainLooper())
     private val sleepTimer = Runnable {
         sleepEndTimeMs = 0L
@@ -73,11 +75,6 @@ class PlaybackActivity : ComponentActivity() {
         GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(event: MotionEvent): Boolean = true
 
-            override fun onSingleTapConfirmed(event: MotionEvent): Boolean {
-                if (playerView.isControllerFullyVisible) playerView.hideController() else playerView.showController()
-                return true
-            }
-
             override fun onDoubleTap(event: MotionEvent): Boolean {
                 val exo = player ?: return false
                 val seconds = getSharedPreferences("playback_preferences", MODE_PRIVATE)
@@ -90,6 +87,36 @@ class PlaybackActivity : ComponentActivity() {
                 return true
             }
         })
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (this::playerView.isInitialized && player != null) {
+            val surface = playerView.videoSurfaceView
+            val surfaceBounds = Rect()
+            val location = IntArray(2)
+            playerView.getLocationOnScreen(location)
+            val insideSurface = surface?.getGlobalVisibleRect(surfaceBounds) == true &&
+                surfaceBounds.contains(event.rawX.toInt(), event.rawY.toInt())
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                trackingSeekGesture = insideSurface
+            }
+            if (trackingSeekGesture) {
+                val localEvent = MotionEvent.obtain(event)
+                localEvent.offsetLocation(
+                    event.rawX - event.x - location[0],
+                    event.rawY - event.y - location[1]
+                )
+                seekGestures.onTouchEvent(localEvent)
+                localEvent.recycle()
+                if (event.actionMasked == MotionEvent.ACTION_UP ||
+                    event.actionMasked == MotionEvent.ACTION_CANCEL
+                ) {
+                    trackingSeekGesture = false
+                }
+            }
+        }
+        // Keep normal Media3 controls and its single-tap behavior intact.
+        return super.dispatchTouchEvent(event)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -107,11 +134,6 @@ class PlaybackActivity : ComponentActivity() {
         findViewById<Button>(R.id.closePlayer).setOnClickListener { finish() }
         findViewById<Button>(R.id.enterPip).setOnClickListener { enterPip() }
         findViewById<Button>(R.id.playbackMore).setOnClickListener { showPlaybackOptions() }
-        // PlayerView delegates video rendering to a child SurfaceView/TextureView. Attach there so
-        // double taps on the actual picture reach the gesture detector instead of bypassing the parent.
-        (playerView.videoSurfaceView ?: playerView).setOnTouchListener { _, event ->
-            seekGestures.onTouchEvent(event)
-        }
         manualLandscape = savedInstanceState?.getBoolean("manual_landscape") ?: false
         if (manualLandscape) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         findViewById<Button>(R.id.rotateVideo).apply {
