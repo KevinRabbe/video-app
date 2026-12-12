@@ -91,9 +91,9 @@ class PlaybackActivity : ComponentActivity() {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (this::playerView.isInitialized && player != null) {
             val location = IntArray(2)
-            playerView.getLocationOnScreen(location)
-            val localX = event.rawX - location[0]
-            val localY = event.rawY - location[1]
+            playerView.getLocationInWindow(location)
+            val localX = event.x - location[0]
+            val localY = event.y - location[1]
             val insidePlayer = playerView.isShown &&
                 localX >= 0f && localX < playerView.width &&
                 localY >= 0f && localY < playerView.height
@@ -102,10 +102,7 @@ class PlaybackActivity : ComponentActivity() {
             }
             if (trackingSeekGesture) {
                 val localEvent = MotionEvent.obtain(event)
-                localEvent.offsetLocation(
-                    event.rawX - event.x - location[0],
-                    event.rawY - event.y - location[1]
-                )
+                localEvent.offsetLocation(-location[0].toFloat(), -location[1].toFloat())
                 seekGestures.onTouchEvent(localEvent)
                 localEvent.recycle()
                 if (event.actionMasked == MotionEvent.ACTION_UP ||
