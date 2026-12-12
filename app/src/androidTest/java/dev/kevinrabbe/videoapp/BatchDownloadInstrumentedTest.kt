@@ -69,6 +69,7 @@ class BatchDownloadInstrumentedTest {
                     assertTrue("Tapping a page item should change only its selected quality",
                         waitForText("480p · MP4", 2_000))
                     click("Add to queue")
+                    server.releaseResponse()
 
                     assertTrue("Confirmed direct and page items should be downloaded and indexed", eventually(30_000) {
                         val videos = store.all().filter { it.id !in beforeIds }
