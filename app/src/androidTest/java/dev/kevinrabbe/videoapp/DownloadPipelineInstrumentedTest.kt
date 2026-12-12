@@ -141,7 +141,7 @@ class DownloadPipelineInstrumentedTest {
                 assertTrue("The next request should reach the server after the invalid video frees its slot", nextRequestReceived)
                 val nextStarted = eventually(10_000) {
                     manager.snapshots().firstOrNull { it.record.downloadId == nextKey }
-                        ?.let { it.record.systemDownloadId != null && it.state in setOf(DownloadState.QUEUED, DownloadState.DOWNLOADING) } == true
+                        ?.let { it.record.systemDownloadId != null && it.state in setOf(DownloadState.QUEUED, DownloadState.RUNNING) } == true
                 }
                 val queueAfterRejection = manager.snapshots()
                 assertTrue(
