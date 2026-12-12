@@ -168,33 +168,29 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
                     playbackSnapshot(scenario).positionMs >= 17_000L
                 })
                 val playbackBeforeHome = playbackSnapshot(scenario)
-                val pipParamsBeforeHome = AtomicReference<String>()
+                val pipContextBeforeHome = AtomicReference<String>()
                 scenario.onActivity { activity ->
                     val player = activity.findViewById<PlayerView>(R.id.playerView).player
-                    val autoEnter = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                        activity.pictureInPictureParams.isAutoEnterEnabled
-                    } else {
-                        false
-                    }
-                    pipParamsBeforeHome.set(
+                    pipContextBeforeHome.set(
                         "playing=${player?.isPlaying}; playbackState=${player?.playbackState}; " +
                             "positionMs=${player?.currentPosition}; taskRoot=${activity.isTaskRoot}; " +
-                            "lifecycle=${activity.lifecycle.currentState}; autoEnterEnabled=$autoEnter"
+                            "finishing=${activity.isFinishing}; destroyed=${activity.isDestroyed}; " +
+                            "lifecycle=${activity.lifecycle.currentState}"
                     )
                 }
                 assertTrue(
                     "Downloaded playback must still be playing immediately before Home; " +
-                        pipParamsBeforeHome.get(),
+                        pipContextBeforeHome.get(),
                     playbackBeforeHome.isPlaying
                 )
                 runShell("input keyevent KEYCODE_HOME")
-                val enteredPip = eventually(12_000) { isInPictureInPictureMode(scenario) }
+                val enteredPip = eventually(12_000) { isInPictureInPicture(scenario) }
                 val focusedWindow = runShell("dumpsys window").lineSequence()
                     .firstOrNull { it.contains("mCurrentFocus") }.orEmpty()
                 val playbackAfterHome = playbackSnapshot(scenario)
                 assertTrue(
                     "Home should enter PiP while the downloaded video plays; enteredPip=$enteredPip; " +
-                        "beforeHome={${pipParamsBeforeHome.get()}}; afterHome=$playbackAfterHome; " +
+                        "beforeHome={${pipContextBeforeHome.get()}}; afterHome=$playbackAfterHome; " +
                         "package=${device.currentPackageName}; $focusedWindow",
                     enteredPip
                 )
