@@ -1,12 +1,25 @@
 package dev.kevinrabbe.videoapp
 
+import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
+import androidx.media3.common.Player
+import androidx.media3.ui.PlayerView
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
+import java.net.UnknownHostException
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class MediaPageResolverInstrumentedTest {
@@ -203,6 +216,65 @@ class MediaPageResolverInstrumentedTest {
         assertTrue(retry is MediaPageResolution.Found)
         assertEquals("Retry sample", (retry as MediaPageResolution.Found).media.title)
         assertEquals(2, attempts)
+    }
+
+    @Test
+    fun livePeerTubeAudioOnlyFixtureIsRejectedWhenMetadataIsReachable() {
+        val result = MediaPageResolver().resolve(
+            "https://peertube2.cpy.re/videos/watch/30dbff28-8ef0-4198-8241-4936900534bb"
+        )
+        assumeTrue("Live PeerTube metadata was unavailable: $result", result !is MediaPageResolution.Failed)
+
+        assertTrue("The public fixture currently offers audio only and must fail closed", result is MediaPageResolution.Unsupported)
+        assertTrue((result as MediaPageResolution.Unsupported).message.contains("both video and audio"))
+    }
+
+    @Test
+    fun metadataNetworkFailureDoesNotChangeOrDisableAnExistingOfflineVideo() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val store = LibraryStore(app)
+        val id = "download-${System.currentTimeMillis()}${(0..9999).random()}"
+        val staging = File(app.getExternalFilesDir("download-staging"), "$id.part")
+        staging.parentFile?.mkdirs()
+        try {
+            instrumentation.context.assets.open("smoke.mp4").use { input ->
+                staging.outputStream().use { output -> input.copyTo(output) }
+            }
+            store.importDownloadedFile(id, staging, "Offline retained fixture", "mp4")
+            val saved = store.find(id) ?: throw AssertionError("Fixture video was not indexed")
+            val originalBytes = store.fileFor(saved).readBytes()
+
+            val result = MediaPageResolver { throw UnknownHostException("temporary metadata outage") }
+                .resolve("https://tube.example/videos/watch/temporary")
+
+            assertTrue(result is MediaPageResolution.Failed)
+            assertEquals(saved, store.find(id))
+            assertArrayEquals(originalBytes, store.fileFor(saved).readBytes())
+            val intent = Intent(app, PlaybackActivity::class.java)
+                .putExtra(PlaybackActivity.EXTRA_VIDEO_ID, id)
+            ActivityScenario.launch<PlaybackActivity>(intent).use { scenario ->
+                val playerView = AtomicReference<PlayerView>()
+                scenario.onActivity { playerView.set(it.findViewById(R.id.playerView)) }
+                assertTrue("Existing local video should still play after metadata network failure", eventually(15_000) {
+                    playerView.get()?.player?.let {
+                        it.playbackState == Player.STATE_READY && it.duration >= 20_000L
+                    } == true
+                })
+            }
+        } finally {
+            staging.delete()
+            runCatching { store.remove(id) }
+        }
+    }
+
+    private fun eventually(timeoutMs: Long, condition: () -> Boolean): Boolean {
+        val end = SystemClock.uptimeMillis() + timeoutMs
+        while (SystemClock.uptimeMillis() < end) {
+            if (condition()) return true
+            SystemClock.sleep(50)
+        }
+        return condition()
     }
 
     private fun mediaCccRecording(mime: String, url: String, height: Int, sizeMb: Long) =
