@@ -135,7 +135,7 @@ class BatchDownloadInstrumentedTest {
             "verify" -> {
                 val fixture = queue.snapshots().singleOrNull { it.record.url == url }
                     ?: throw AssertionError("The queued process-restart fixture was not persisted")
-                val expectedProcessId = Regex("""pid-(\\d+)""").find(fixture.record.title)
+                val expectedProcessId = Regex("""pid-(\d+)""").find(fixture.record.title)
                     ?.groupValues?.get(1)?.toIntOrNull() ?: -1
                 val activity = AtomicReference<MainActivity>()
                 val currentProcessId = AtomicReference<Int>()
