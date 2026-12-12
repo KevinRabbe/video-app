@@ -185,10 +185,21 @@ class PlaybackInteractionInstrumentedTest {
                 val activityRef = AtomicReference<PlaybackActivity>()
                 scenario.onActivity { activity ->
                     activityRef.set(activity)
-                    activity.findViewById<PlayerView>(R.id.playerView).player!!.pause()
-                    activity.findViewById<PlayerView>(R.id.playerView).player!!.seekTo(5_000L)
                     activity.findViewById<Button>(R.id.playbackMore).performClick()
                 }
+                assertTrue("The initial player should finish preparing before gesture setup", eventually(15_000) {
+                    val player = activityRef.get()?.findViewById<PlayerView>(R.id.playerView)?.player
+                    player != null && player.playbackState == androidx.media3.common.Player.STATE_READY &&
+                        player.duration >= 20_000L
+                })
+                scenario.onActivity { activity ->
+                    val player = activity.findViewById<PlayerView>(R.id.playerView).player!!
+                    player.pause()
+                    player.seekTo(5_000L)
+                }
+                assertTrue("The initial test position should settle before gesture setup", eventually(3_000) {
+                    kotlin.math.abs(activityRef.get().findViewById<PlayerView>(R.id.playerView).player!!.currentPosition - 5_000L) < 1_000L
+                })
                 clickDialogItem("Double-tap seek interval")
                 clickDialogItem("15 seconds")
                 assertTrue("The seek interval choice should persist", eventually(3_000) {
@@ -219,11 +230,20 @@ class PlaybackInteractionInstrumentedTest {
                 scenario.onActivity { activityRef.set(it) }
                 assertEquals("Seek interval should remain set after Activity recreation", 15,
                     preferences.getInt("seek_interval_seconds", 10))
+                assertTrue("The recreated player should finish preparing before the reverse seek",
+                    eventually(15_000) {
+                        val player = activityRef.get()?.findViewById<PlayerView>(R.id.playerView)?.player
+                        player != null && player.playbackState == androidx.media3.common.Player.STATE_READY &&
+                            player.duration >= 20_000L
+                    })
                 scenario.onActivity {
                     val player = it.findViewById<PlayerView>(R.id.playerView).player!!
                     player.pause()
                     player.seekTo(20_000L)
                 }
+                assertTrue("The recreated player should reach the reverse-seek start position", eventually(3_000) {
+                    kotlin.math.abs(activityRef.get().findViewById<PlayerView>(R.id.playerView).player!!.currentPosition - 20_000L) < 1_000L
+                })
                 val afterRecreate = AtomicReference<IntArray>()
                 scenario.onActivity { activity ->
                     val view = activity.findViewById<PlayerView>(R.id.playerView)
