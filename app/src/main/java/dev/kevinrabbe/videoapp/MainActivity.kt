@@ -12,6 +12,7 @@ import android.text.InputType
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
+import android.view.ViewGroup
 import android.view.Gravity
 import android.widget.Button
 import android.widget.CheckBox
@@ -59,6 +60,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var videoSourcesButton: Button
     private lateinit var queueSettingsButton: Button
     private lateinit var storageSummary: TextView
+    private lateinit var queueProgressSummary: TextView
     private lateinit var createSeriesButton: Button
     private lateinit var addBatchButton: Button
     private lateinit var cleanupSettingsButton: Button
@@ -74,7 +76,7 @@ class MainActivity : ComponentActivity() {
     private var libraryRenderGeneration = 0L
     private val thumbnails by lazy { VideoThumbnailCache(applicationContext) }
     private val downloadPrefs by lazy { getSharedPreferences("download_settings", MODE_PRIVATE) }
-    private val pageResolver by lazy { MediaPageResolver() }
+    private var pageResolver: MediaPageLinkResolver = MediaPageResolver()
     private val refreshDownloads = object : Runnable {
         override fun run() {
             if (!downloadsVisible || isFinishing || isDestroyed) return
@@ -153,6 +155,7 @@ class MainActivity : ComponentActivity() {
         videoSourcesButton = findViewById(R.id.videoSources)
         queueSettingsButton = findViewById(R.id.queueSettings)
         storageSummary = findViewById(R.id.storageSummary)
+        queueProgressSummary = findViewById(R.id.queueProgressSummary)
         createSeriesButton = findViewById(R.id.createSeries)
         addBatchButton = findViewById(R.id.addBatch)
         cleanupSettingsButton = findViewById(R.id.cleanupSettings)
@@ -318,7 +321,8 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(20), dp(8), dp(20), 0)
         }
         val links = EditText(this).apply {
-            hint = "One direct MP4/WebM URL per line. Optional format: URL | title"
+            id = R.id.batchLinks
+            hint = "One direct MP4/WebM URL or supported page per line. Optional format: URL | title"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_VARIATION_URI
             minLines = 4
             maxLines = 8
@@ -344,22 +348,22 @@ class MainActivity : ComponentActivity() {
         fields.addView(firstEpisode)
         val dialog = AlertDialog.Builder(this).setTitle(R.string.add_batch)
             .setView(fields).setNegativeButton("Cancel", null)
-            .setPositiveButton("Add to queue", null).create()
+            .setPositiveButton("Review downloads", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val seriesId = librarySeries.getOrNull(seriesSpinner.selectedItemPosition - 1)?.id
                     .takeIf { seriesSpinner.selectedItemPosition > 0 }
-                val lines = links.text.toString()
+                val rawLines = links.text.toString()
                 val seasonNumber = season.text.toString().toIntOrNull()
                 val episodeNumber = firstEpisode.text.toString().toIntOrNull()
                 dialog.dismiss()
-                enqueueBatch(lines, seriesId, seasonNumber, episodeNumber)
+                resolveBatch(rawLines, seriesId, seasonNumber, episodeNumber)
             }
         }
         dialog.show()
     }
 
-    private fun enqueueBatch(
+    private fun resolveBatch(
         rawLines: String,
         seriesId: String?,
         seasonNumber: Int?,
@@ -367,45 +371,165 @@ class MainActivity : ComponentActivity() {
     ) {
         val wifiOnly = wifiOnlyCheckbox.isChecked
         addBatchButton.isEnabled = false
-        status.text = "Adding batch to the download queue…"
+        status.text = "Checking batch links…"
+        imports.execute {
+            val errors = mutableListOf<String>()
+            val candidates = mutableListOf<BatchDownloadItem>()
+            when (val parsed = BatchInputParser.parse(rawLines)) {
+                is BatchInputResult.Invalid -> errors += parsed.message
+                is BatchInputResult.Valid -> {
+                    for (line in parsed.lines) {
+                        if (line.url.isBlank()) {
+                            errors += "Line ${line.lineNumber}: enter a valid HTTP or HTTPS URL."
+                            continue
+                        }
+                        val unsupported = PageLinkSupport.unsupportedMessage(line.url)
+                        if (unsupported != null) {
+                            errors += "Line ${line.lineNumber}: $unsupported"
+                            continue
+                        }
+                        if (pageResolver.isKnownPage(line.url)) {
+                            when (val resolution = runCatching { pageResolver.resolve(line.url) }
+                                .getOrElse { MediaPageResolution.Failed(it.message ?: "Could not check this page.") }) {
+                                is MediaPageResolution.Found -> {
+                                    val media = resolution.media
+                                    if (media.variants.isEmpty()) {
+                                        errors += "Line ${line.lineNumber}: this page has no supported downloadable files."
+                                    } else {
+                                        candidates += BatchDownloadItem(
+                                            lineNumber = line.lineNumber,
+                                            sourceUrl = line.url,
+                                            title = (line.titleOverride ?: media.title).take(200),
+                                            source = media.source,
+                                            rightsNote = media.rightsNote,
+                                            variants = media.variants
+                                        )
+                                    }
+                                }
+                                is MediaPageResolution.Unsupported -> errors += "Line ${line.lineNumber}: ${resolution.message}"
+                                is MediaPageResolution.Failed -> errors += "Line ${line.lineNumber}: ${resolution.message}"
+                            }
+                        } else {
+                            val extension = DownloadFilePolicy.extension(null, line.url)
+                            if (extension == null) {
+                                errors += "Line ${line.lineNumber}: use a direct MP4/WebM file link or a supported video page."
+                            } else {
+                                candidates += BatchDownloadItem(
+                                    lineNumber = line.lineNumber,
+                                    sourceUrl = line.url,
+                                    title = (line.titleOverride ?: DownloadFilePolicy.title(line.url)).take(200),
+                                    source = "Direct ${extension.uppercase()} link",
+                                    rightsNote = "Confirm that you have permission to save this file.",
+                                    variants = listOf(MediaVariant(line.url, "Direct ${extension.uppercase()}", 0, null))
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            runOnUiThread {
+                addBatchButton.isEnabled = true
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (candidates.isEmpty()) {
+                    status.text = if (errors.isEmpty()) "Add at least one link." else errors.take(5).joinToString("\n")
+                } else {
+                    showBatchReview(candidates, errors, seriesId, seasonNumber, firstEpisodeNumber, wifiOnly)
+                }
+            }
+        }
+    }
+
+    private fun showBatchReview(
+        items: List<BatchDownloadItem>,
+        errors: List<String>,
+        seriesId: String?,
+        seasonNumber: Int?,
+        firstEpisodeNumber: Int?,
+        wifiOnly: Boolean
+    ) {
+        val selectedVariants = MutableList(items.size) { 0 }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        content.addView(TextView(this).apply {
+            text = buildString {
+                append("${items.size} item${if (items.size == 1) "" else "s"} ready. Tap an item to cycle its available quality.")
+                if (errors.isNotEmpty()) append("\n\n${errors.size} line${if (errors.size == 1) " was" else "s were"} skipped:\n${errors.take(5).joinToString("\n")}")
+            }
+            setPadding(0, 0, 0, dp(8))
+        })
+        val rows = ListView(this)
+        val adapter = object : ArrayAdapter<BatchDownloadItem>(
+            this, android.R.layout.simple_list_item_2, items
+        ) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val row = super.getView(position, convertView, parent)
+                val item = items[position]
+                val variant = item.variants[selectedVariants[position]]
+                row.findViewById<TextView>(android.R.id.text1).text = item.title
+                val size = variant.sizeBytes?.let { " · ${readableSize(it)}" }.orEmpty()
+                row.findViewById<TextView>(android.R.id.text2).text =
+                    "${item.source} · ${variant.label}$size\n${item.rightsNote}"
+                return row
+            }
+        }
+        rows.adapter = adapter
+        rows.setOnItemClickListener { _, _, position, _ ->
+            selectedVariants[position] = (selectedVariants[position] + 1) % items[position].variants.size
+            adapter.notifyDataSetChanged()
+        }
+        content.addView(rows, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(300)
+        ))
+        val dialog = AlertDialog.Builder(this).setTitle("Review batch")
+            .setView(content).setNegativeButton("Cancel", null)
+            .setPositiveButton("Add to queue", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val chosen = items.mapIndexed { index, item -> item to item.variants[selectedVariants[index]] }
+                dialog.dismiss()
+                enqueueResolvedBatch(chosen, seriesId, seasonNumber, firstEpisodeNumber, wifiOnly)
+            }
+        }
+        dialog.show()
+        status.text = "Review the resolved links and confirm before adding downloads."
+    }
+
+    private fun enqueueResolvedBatch(
+        items: List<Pair<BatchDownloadItem, MediaVariant>>,
+        seriesId: String?,
+        seasonNumber: Int?,
+        firstEpisodeNumber: Int?,
+        wifiOnly: Boolean
+    ) {
+        addBatchButton.isEnabled = false
+        status.text = "Adding confirmed downloads to the queue…"
         imports.execute {
             var queued = 0
             var duplicates = 0
+            var nextEpisode = firstEpisodeNumber
+            val seen = mutableSetOf<String>()
             val errors = mutableListOf<String>()
-            val lines = rawLines.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
-            if (lines.size > 50) {
-                errors += "Please add no more than 50 links at once."
-            } else {
-                var nextEpisode = firstEpisodeNumber
-                for ((index, line) in lines.withIndex()) {
-                    val parts = line.split('|', limit = 2)
-                    val candidate = parts[0].trim()
-                    val title = parts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
-                    val url = (DownloadUrlValidator.validate(candidate) as? UrlValidation.Valid)?.url
-                    if (url == null) {
-                        errors += "Line ${index + 1}: enter a valid HTTP or HTTPS URL."
-                        continue
-                    }
-                    val unsupported = PageLinkSupport.unsupportedMessage(url)
-                    if (unsupported != null || pageResolver.isKnownPage(url)) {
-                        errors += "Line ${index + 1}: batch mode needs a direct MP4/WebM file link."
-                        continue
-                    }
-                    val suggestion = EpisodeMetadataSuggester.suggest(title ?: DownloadFilePolicy.title(url))
-                    val episode = suggestion?.episodeNumber ?: nextEpisode
-                    val season = suggestion?.seasonNumber ?: seasonNumber
-                    val resolvedTitle = title ?: DownloadFilePolicy.title(url)
-                    val result = runCatching {
-                        queue().enqueue(url, resolvedTitle, wifiOnly, seriesId, season, episode)
-                    }
-                    if (result.isSuccess) {
-                        queued++
-                        if (nextEpisode != null) nextEpisode = nextEpisode + 1
-                    } else if (result.exceptionOrNull()?.message?.contains("already in the download list") == true) {
-                        duplicates++
-                    } else {
-                        errors += "Line ${index + 1}: ${result.exceptionOrNull()?.message ?: "could not queue"}"
-                    }
+            for ((item, variant) in items) {
+                if (!seen.add(variant.url)) {
+                    duplicates++
+                    continue
+                }
+                val suggestion = EpisodeMetadataSuggester.suggest(item.title)
+                val episode = suggestion?.episodeNumber ?: nextEpisode
+                val season = suggestion?.seasonNumber ?: seasonNumber
+                val title = if (item.variants.size > 1) "${item.title} (${variant.label})" else item.title
+                val result = runCatching {
+                    queue().enqueue(variant.url, title, wifiOnly, seriesId, season, episode)
+                }
+                if (result.isSuccess) {
+                    queued++
+                    if (nextEpisode != null) nextEpisode++
+                } else if (result.exceptionOrNull()?.message?.contains("already in the download list") == true) {
+                    duplicates++
+                } else {
+                    errors += "Line ${item.lineNumber}: ${result.exceptionOrNull()?.message ?: "could not queue"}"
                 }
             }
             runOnUiThread {
@@ -414,7 +538,7 @@ class MainActivity : ComponentActivity() {
                 val summary = mutableListOf("$queued queued", "$duplicates duplicates skipped")
                 if (errors.isNotEmpty()) summary += "${errors.size} could not be added"
                 status.text = summary.joinToString(" · ") +
-                    if (errors.isEmpty()) "" else "\n" + errors.take(3).joinToString("\n")
+                    if (errors.isEmpty()) "" else "\n" + errors.take(5).joinToString("\n")
                 lastDownloadRowsKey = null
                 requestDownloadsRefresh()
             }
@@ -493,6 +617,7 @@ class MainActivity : ComponentActivity() {
                 result.onSuccess { (snapshots, libraryIds, usage) ->
                     if (libraryIds != lastRenderedVideoIds) refresh()
                     renderDownloads(snapshots)
+                    renderQueueProgress(snapshots)
                     queueSettingsButton.text = "Download queue: ${queue().concurrency()} at a time"
                     storageSummary.text = "Saved ${readableSize(usage.savedBytes)} · Incomplete ${readableSize(usage.incompleteBytes)} · Free ${readableSize(usage.availableBytes)}"
                     scheduleDownloadsRefresh(DownloadPollPolicy.interval(snapshots.map { it.state }))
@@ -600,6 +725,24 @@ class MainActivity : ComponentActivity() {
             }
             downloadList.addView(row)
         }
+    }
+
+    private fun renderQueueProgress(snapshots: List<DownloadSnapshot>) {
+        val progress = QueueProgressPolicy.summarize(snapshots)
+        if (progress == null) {
+            queueProgressSummary.visibility = View.GONE
+            queueProgressSummary.text = ""
+            return
+        }
+        val knownBytes = if (progress.bytesTotal > 0L) {
+            val percent = (progress.bytesDownloaded.toDouble() / progress.bytesTotal * 100.0)
+                .toInt().coerceIn(0, 100)
+            " · ${readableSize(progress.bytesDownloaded)} of ${readableSize(progress.bytesTotal)} ($percent%)"
+        } else ""
+        queueProgressSummary.text = "Queue: ${progress.videoCount} videos · ${progress.queuedCount} waiting · " +
+            "${progress.runningCount} downloading · ${progress.pausedCount} paused · ${progress.failedCount} failed" +
+            knownBytes
+        queueProgressSummary.visibility = View.VISIBLE
     }
 
     private fun renameVideo(video: StoredVideo) {

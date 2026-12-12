@@ -30,6 +30,11 @@ sealed interface MediaPageResolution {
     data class Failed(val message: String) : MediaPageResolution
 }
 
+interface MediaPageLinkResolver {
+    fun isKnownPage(url: String): Boolean
+    fun resolve(url: String): MediaPageResolution
+}
+
 data class VideoSite(val name: String, val status: String)
 
 /** Small, honest picker list; unsupported page extractors remain visibly marked as such. */
@@ -51,8 +56,8 @@ object VideoSiteCatalog {
 /** Resolves only documented public metadata APIs. It never follows a page's player or embeds. */
 class MediaPageResolver(
     private val fetchJson: (String) -> JSONObject = ::getJson
-) {
-    fun isKnownPage(url: String): Boolean {
+) : MediaPageLinkResolver {
+    override fun isKnownPage(url: String): Boolean {
         val uri = runCatching { URI(url) }.getOrNull() ?: return false
         val host = uri.host?.lowercase()?.trimEnd('.') ?: return false
         val path = uri.path.orEmpty()
@@ -62,7 +67,7 @@ class MediaPageResolver(
             (isCommonsHost(host) && commonsFileTitle(path) != null)
     }
 
-    fun resolve(url: String): MediaPageResolution {
+    override fun resolve(url: String): MediaPageResolution {
         val uri = runCatching { URI(url) }.getOrNull()
             ?: return MediaPageResolution.Failed("Enter a valid website URL.")
         val host = uri.host?.lowercase()?.trimEnd('.')

@@ -131,6 +131,14 @@
                 android:paddingTop="8dp"
                 android:visibility="gone"
                 android:text="@string/downloads" />
+            <TextView
+                android:id="@+id/queueProgressSummary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp"
+                android:visibility="gone"
+                android:accessibilityLiveRegion="polite" />
             <LinearLayout
                 android:id="@+id/downloadList"
                 android:layout_width="match_parent"

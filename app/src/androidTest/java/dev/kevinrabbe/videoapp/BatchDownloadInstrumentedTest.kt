@@ -1,0 +1,274 @@
+package dev.kevinrabbe.videoapp
+
+import android.content.Context
+import android.content.Intent
+import android.view.View
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.TextView
+import androidx.media3.common.Player
+import androidx.media3.ui.PlayerView
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.Closeable
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.SocketException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+@RunWith(AndroidJUnit4::class)
+class BatchDownloadInstrumentedTest {
+    private val app: Context = ApplicationProvider.getApplicationContext()
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val device by lazy { UiDevice.getInstance(instrumentation) }
+    private val store by lazy { LibraryStore(app) }
+
+    @Test
+    fun mixedDirectAndPageBatchReviewsQualityBeforeQueuingAndPlaysOffline() {
+        val payload = instrumentation.context.assets.open("smoke.mp4").use { it.readBytes() }
+        GatedVideoServer(payload).use { server ->
+            clearQueue()
+            val settings = app.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
+            val oldWifiOnly = settings.getBoolean("wifi_only", true)
+            val beforeIds = store.all().map { it.id }.toSet()
+            val directUrl = server.url("direct.mp4")
+            val highUrl = server.url("page-720.mp4")
+            val lowUrl = server.url("page-480.mp4")
+            val page = "https://archive.org/details/batch-fixture"
+            try {
+                ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        setResolver(activity, FixtureResolver(page, highUrl, lowUrl))
+                        activity.findViewById<CheckBox>(R.id.wifiOnlyDownloads).isChecked = false
+                        activity.findViewById<Button>(R.id.addBatch).performClick()
+                    }
+                    enterBatch(
+                        "${directUrl}|Example.S01E01.Direct\n$page|Example.S01E02.Page"
+                    )
+                    assertTrue("Opening the batch dialog must not enqueue anything",
+                        DownloadQueue(app, store).snapshots().isEmpty())
+                    click("Review downloads")
+                    assertTrue("Resolved page quality choices should be shown", waitForText("720p · MP4", 5_000))
+                    assertTrue("Direct files and resolved pages should both appear in review",
+                        waitForText("Example.S01E01.Direct", 2_000) && waitForText("Example.S01E02.Page", 2_000))
+
+                    device.findObject(By.text("Example.S01E02.Page")).click()
+                    assertTrue("Tapping a page item should change only its selected quality",
+                        waitForText("480p · MP4", 2_000))
+                    click("Add to queue")
+
+                    assertTrue("Confirmed direct and page items should be downloaded and indexed", eventually(30_000) {
+                        val videos = store.all().filter { it.id !in beforeIds }
+                        videos.any { it.sourceUrlHash == DownloadUrlIdentity.key(directUrl) && it.episodeNumber == 1 } &&
+                            videos.any { it.sourceUrlHash == DownloadUrlIdentity.key(lowUrl) && it.episodeNumber == 2 } &&
+                            videos.none { it.sourceUrlHash == DownloadUrlIdentity.key(highUrl) }
+                    })
+                    val saved = store.all().filter { it.id !in beforeIds }
+                    assertEquals("Only the explicitly selected page quality should be saved", 2, saved.size)
+                    val direct = saved.single { it.sourceUrlHash == DownloadUrlIdentity.key(directUrl) }
+                    val pageVideo = saved.single { it.sourceUrlHash == DownloadUrlIdentity.key(lowUrl) }
+                    assertEquals(1, direct.episodeNumber)
+                    assertEquals(2, pageVideo.episodeNumber)
+
+                    listOf(direct, pageVideo).forEach { video ->
+                        ActivityScenario.launch<PlaybackActivity>(Intent(app, PlaybackActivity::class.java)
+                            .putExtra(PlaybackActivity.EXTRA_VIDEO_ID, video.id)).use { playerScenario ->
+                            val playerRef = AtomicReference<PlayerView>()
+                            playerScenario.onActivity { playerRef.set(it.findViewById(R.id.playerView)) }
+                            assertTrue("A batched download should play from its local file", eventually(10_000) {
+                                playerRef.get()?.player?.let { it.playbackState == Player.STATE_READY && it.duration >= 20_000L } == true
+                            })
+                        }
+                    }
+                }
+            } finally {
+                settings.edit().putBoolean("wifi_only", oldWifiOnly).commit()
+                store.all().filter { it.id !in beforeIds }.forEach { runCatching { store.remove(it.id) } }
+                clearQueue()
+            }
+        }
+    }
+
+    @Test
+    fun batchCancellationAndPartialFailuresDoNotBlockUniqueDownloads() {
+        val payload = instrumentation.context.assets.open("smoke.mp4").use { it.readBytes() }
+        GatedVideoServer(payload).use { server ->
+            clearQueue()
+            val settings = app.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
+            val oldWifiOnly = settings.getBoolean("wifi_only", true)
+            val beforeIds = store.all().map { it.id }.toSet()
+            val directUrl = server.url("duplicate.mp4")
+            val failedPage = "https://archive.org/details/temporary-failure"
+            val resolver = FixtureResolver(failedPage, null, null)
+            try {
+                ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        setResolver(activity, resolver)
+                        activity.findViewById<CheckBox>(R.id.wifiOnlyDownloads).isChecked = false
+                        activity.findViewById<Button>(R.id.addBatch).performClick()
+                    }
+                    val batch = "$directUrl\n$directUrl\n$failedPage"
+                    enterBatch(batch)
+                    click("Review downloads")
+                    assertTrue("A failed page should be isolated and reported", waitForText("temporary metadata failure", 5_000))
+                    assertTrue("Valid direct links should remain available after one page fails", waitForText("duplicate.mp4", 2_000))
+
+                    click("Cancel")
+                    assertTrue("Cancelling review must leave the queue untouched", DownloadQueue(app, store).snapshots().isEmpty())
+
+                    scenario.onActivity { it.findViewById<Button>(R.id.addBatch).performClick() }
+                    enterBatch(batch)
+                    click("Review downloads")
+                    assertTrue(waitForText("temporary metadata failure", 5_000))
+                    click("Add to queue")
+                    assertTrue("Duplicate direct links should enqueue once and report one duplicate", eventually(10_000) {
+                        val activity = resumedMainActivity()
+                        activity?.findViewById<TextView>(R.id.status)?.text?.contains("1 queued · 1 duplicates skipped") == true &&
+                            DownloadQueue(app, store).snapshots().count { it.record.url == directUrl } == 1
+                    })
+                    assertTrue("Queue-wide progress should be visible for the persistent queued item", eventually(5_000) {
+                        resumedMainActivity()?.findViewById<TextView>(R.id.queueProgressSummary)?.let {
+                            it.visibility == View.VISIBLE && it.text.contains("Queue: 1 videos")
+                        } == true
+                    })
+                    assertTrue("The local server should receive the one accepted unique URL", server.awaitFirstRequest(10, TimeUnit.SECONDS))
+
+                    scenario.recreate()
+                    assertTrue("Aggregate queue progress should be rebuilt from persisted queue state after Activity recreation", eventually(10_000) {
+                        resumedMainActivity()?.findViewById<TextView>(R.id.queueProgressSummary)?.let {
+                            it.visibility == View.VISIBLE && it.text.contains("Queue: 1 videos")
+                        } == true
+                    })
+                    server.releaseResponse()
+                    assertTrue("The confirmed item should finish after the Activity is recreated", eventually(20_000) {
+                        store.all().any { it.id !in beforeIds && it.sourceUrlHash == DownloadUrlIdentity.key(directUrl) }
+                    })
+                }
+            } finally {
+                settings.edit().putBoolean("wifi_only", oldWifiOnly).commit()
+                store.all().filter { it.id !in beforeIds }.forEach { runCatching { store.remove(it.id) } }
+                clearQueue()
+            }
+        }
+    }
+
+    private fun enterBatch(text: String) {
+        val input = device.wait(Until.findObject(By.res(app.packageName, "batchLinks")), 5_000)
+            ?: throw AssertionError("Batch URL field was not shown")
+        input.text = text
+    }
+
+    private fun click(text: String) {
+        val button = device.wait(Until.findObject(By.text(text)), 5_000)
+            ?: throw AssertionError("Expected dialog control '$text' was not shown")
+        button.click()
+        device.waitForIdle()
+    }
+
+    private fun waitForText(text: String, timeoutMs: Long): Boolean =
+        device.wait(Until.hasObject(By.textContains(text)), timeoutMs)
+
+    private fun setResolver(activity: MainActivity, resolver: MediaPageLinkResolver) {
+        MainActivity::class.java.getDeclaredField("pageResolver").run {
+            isAccessible = true
+            set(activity, resolver)
+        }
+    }
+
+    private fun resumedMainActivity(): MainActivity? =
+        androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+            .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
+            .firstOrNull { it is MainActivity } as? MainActivity
+
+    private fun clearQueue() {
+        runCatching { DownloadQueue(app, store).snapshots().forEach { DownloadQueue(app, store).cancel(it.record.downloadId) } }
+    }
+
+    private fun eventually(timeoutMs: Long, condition: () -> Boolean): Boolean {
+        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            val result = AtomicReference(false)
+            instrumentation.runOnMainSync { result.set(condition()) }
+            if (result.get()) return true
+            Thread.sleep(100)
+        }
+        return false
+    }
+
+    private class FixtureResolver(
+        private val page: String,
+        private val highUrl: String?,
+        private val lowUrl: String?
+    ) : MediaPageLinkResolver {
+        override fun isKnownPage(url: String): Boolean = url == page
+
+        override fun resolve(url: String): MediaPageResolution = if (url != page) {
+            MediaPageResolution.Unsupported("Unknown fixture page")
+        } else if (highUrl == null || lowUrl == null) {
+            MediaPageResolution.Failed("temporary metadata failure")
+        } else {
+            MediaPageResolution.Found(ResolvedMediaPage(
+                title = "Example.S01E02.Page",
+                source = "Fixture archive",
+                rightsNote = "Permitted local test fixture.",
+                variants = listOf(
+                    MediaVariant(highUrl, "720p · MP4", 720, 1_000),
+                    MediaVariant(lowUrl, "480p · MP4", 480, 500)
+                )
+            ))
+        }
+    }
+
+    private class GatedVideoServer(private val body: ByteArray) : Closeable {
+        private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        private val release = CountDownLatch(1)
+        private val accepted = CountDownLatch(1)
+        private val thread = Thread({
+            while (!socket.isClosed) {
+                try {
+                    socket.accept().use { client ->
+                        accepted.countDown()
+                        client.soTimeout = 5_000
+                        val input = client.getInputStream().bufferedReader(Charsets.US_ASCII)
+                        while (true) {
+                            val line = input.readLine() ?: break
+                            if (line.isEmpty()) break
+                        }
+                        release.await(20, TimeUnit.SECONDS)
+                        val output = client.getOutputStream()
+                        output.write(("HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: ${body.size}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n").toByteArray(Charsets.US_ASCII))
+                        output.write(body)
+                        output.flush()
+                    }
+                } catch (_: SocketException) {
+                    break
+                } catch (_: Exception) {
+                    if (socket.isClosed) break
+                }
+            }
+        }, "batch-video-fixture").apply { isDaemon = true; start() }
+
+        fun url(path: String): String = "http://127.0.0.1:${socket.localPort}/$path"
+        fun awaitFirstRequest(timeout: Long, unit: TimeUnit): Boolean = accepted.await(timeout, unit)
+        fun releaseResponse() = release.countDown()
+
+        override fun close() {
+            release.countDown()
+            if (!socket.isClosed) socket.close()
+            thread.join(TimeUnit.SECONDS.toMillis(2))
+        }
+    }
+}
