@@ -3,8 +3,10 @@ package dev.kevinrabbe.videoapp
 import android.content.Context
 import android.content.Intent
 import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.TextView
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
@@ -181,10 +183,14 @@ class BatchDownloadInstrumentedTest {
         val input = device.wait(Until.findObject(By.res(app.packageName, "batchLinks")), 5_000)
             ?: throw AssertionError("Batch URL field was not shown")
         input.text = text
-        if (device.isKeyboardShown) {
-            device.pressBack()
-            device.waitForIdle()
+        val activity = resumedMainActivity() ?: throw AssertionError("Main activity was not resumed")
+        instrumentation.runOnMainSync {
+            val field = activity.findViewById<EditText>(R.id.batchLinks)
+            (activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                .hideSoftInputFromWindow(field.windowToken, 0)
+            field.clearFocus()
         }
+        device.waitForIdle()
     }
 
     private fun click(text: String) {
