@@ -164,9 +164,15 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
                     playbackSnapshot(scenario).isPlaying
                 })
                 scenario.onActivity { activity -> activity.findViewById<PlayerView>(R.id.playerView).player!!.seekTo(18_000L) }
-                assertTrue("Playback should advance from the saved seek point", eventually(10_000) {
-                    playbackSnapshot(scenario).positionMs >= 17_000L
-                })
+                val resumedAfterSeek = eventually(10_000) {
+                    val snapshot = playbackSnapshot(scenario)
+                    snapshot.isPlaying && snapshot.positionMs >= 17_000L
+                }
+                assertTrue(
+                    "Playback should resume at the saved seek point before testing PiP; " +
+                        playbackSnapshot(scenario),
+                    resumedAfterSeek
+                )
                 val playbackBeforeHome = playbackSnapshot(scenario)
                 val pipContextBeforeHome = AtomicReference<String>()
                 scenario.onActivity { activity ->
