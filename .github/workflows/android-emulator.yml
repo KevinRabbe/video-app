@@ -63,11 +63,7 @@ jobs:
           script: |
             set -euo pipefail
             chmod +x gradlew
-            if [[ -n "${TEST_CLASS:-}" ]]; then
-              ./gradlew :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$TEST_CLASS" --stacktrace
-            else
-              ./gradlew :app:connectedDebugAndroidTest --stacktrace
-            fi
+            if [ -n "${TEST_CLASS:-}" ]; then ./gradlew :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$TEST_CLASS" --stacktrace; else ./gradlew :app:connectedDebugAndroidTest --stacktrace; fi
             # Keep loops/heredocs in a separate script: emulator-runner executes
             # each script entry via sh -c, so multiline loops cannot be inline.
             bash .github/scripts/offline-startup-benchmark.sh
