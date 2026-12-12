@@ -186,7 +186,7 @@ class BatchDownloadInstrumentedTest {
 
     private fun click(text: String) {
         val button = device.wait(Until.findObject(By.text(text)), 5_000)
-            ?: throw AssertionError("Expected dialog control '$text' was not shown")
+            ?: throw AssertionError("Expected dialog control '$text' was not shown. ${batchUiDiagnostic()}")
         button.click()
         device.waitForIdle()
     }
