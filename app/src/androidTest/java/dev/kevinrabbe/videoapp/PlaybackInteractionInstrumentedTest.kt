@@ -6,6 +6,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.view.WindowManager
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.widget.Button
 import androidx.media3.common.C
 import androidx.media3.common.text.CueGroup
@@ -206,20 +208,7 @@ class PlaybackInteractionInstrumentedTest {
                     preferences.getInt("seek_interval_seconds", 10) == 15
                 })
 
-                val bounds = AtomicReference<IntArray>()
-                scenario.onActivity { activity ->
-                    val view = activity.findViewById<PlayerView>(R.id.playerView)
-                    val point = IntArray(2)
-                    view.getLocationOnScreen(point)
-                    bounds.set(intArrayOf(point[0], point[1], view.width, view.height))
-                }
-                val rect = bounds.get()
-                val xRight = rect[0] + rect[2] * 3 / 4
-                val xLeft = rect[0] + rect[2] / 4
-                val y = rect[1] + rect[3] / 2
-                device.click(xRight, y)
-                Thread.sleep(100)
-                device.click(xRight, y)
+                scenario.onActivity { activity -> dispatchDoubleTap(activity, rightSide = true) }
                 val rightSeekReached = eventually(5_000) {
                     val player = activityRef.get().findViewById<PlayerView>(R.id.playerView).player!!
                     player.pause()
@@ -254,19 +243,7 @@ class PlaybackInteractionInstrumentedTest {
                 assertTrue("The recreated player should reach the reverse-seek start position", eventually(3_000) {
                     kotlin.math.abs(activityRef.get().findViewById<PlayerView>(R.id.playerView).player!!.currentPosition - 20_000L) < 1_000L
                 })
-                val afterRecreate = AtomicReference<IntArray>()
-                scenario.onActivity { activity ->
-                    val view = activity.findViewById<PlayerView>(R.id.playerView)
-                    val point = IntArray(2)
-                    view.getLocationOnScreen(point)
-                    afterRecreate.set(intArrayOf(point[0], point[1], view.width, view.height))
-                }
-                val second = afterRecreate.get()
-                val leftX = second[0] + second[2] / 4
-                val centerY = second[1] + second[3] / 2
-                device.click(leftX, centerY)
-                Thread.sleep(100)
-                device.click(leftX, centerY)
+                scenario.onActivity { activity -> dispatchDoubleTap(activity, rightSide = false) }
                 val leftSeekReached = eventually(5_000) {
                     val player = activityRef.get().findViewById<PlayerView>(R.id.playerView).player!!
                     player.pause()
@@ -400,6 +377,31 @@ class PlaybackInteractionInstrumentedTest {
             runCatching { store.removeSeries(group.id) }
             ids.forEach { runCatching { store.remove(it) } }
         }
+    }
+
+    private fun dispatchDoubleTap(activity: PlaybackActivity, rightSide: Boolean) {
+        val view = activity.findViewById<PlayerView>(R.id.playerView)
+        val windowLocation = IntArray(2)
+        view.getLocationInWindow(windowLocation)
+        val x = windowLocation[0] + view.width * if (rightSide) 3 / 4 else 1 / 4
+        val y = windowLocation[1] + view.height / 2
+        val downTime = SystemClock.uptimeMillis()
+        fun dispatch(action: Int, offsetMs: Long) {
+            val event = MotionEvent.obtain(
+                downTime, downTime + offsetMs, action, x.toFloat(), y.toFloat(), 0
+            )
+            event.setSource(InputDevice.SOURCE_TOUCHSCREEN)
+            try {
+                activity.dispatchTouchEvent(event)
+            } finally {
+                event.recycle()
+            }
+        }
+        // Deterministic touchscreen events go through the same Activity dispatch path as device input.
+        dispatch(MotionEvent.ACTION_DOWN, 0)
+        dispatch(MotionEvent.ACTION_UP, 40)
+        dispatch(MotionEvent.ACTION_DOWN, 120)
+        dispatch(MotionEvent.ACTION_UP, 160)
     }
 
     private fun resumedPlayback(): PlaybackActivity? =
