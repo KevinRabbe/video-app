@@ -201,14 +201,21 @@ class BatchDownloadInstrumentedTest {
 
     private fun batchUiDiagnostic(): String {
         val hierarchy = File(app.cacheDir, "batch-window.xml")
-        val dump = runCatching {
+        val controls = runCatching {
             device.dumpWindowHierarchy(hierarchy)
-            hierarchy.readText().takeLast(6_000)
+            val nodes = Regex("<node[^>]*>").findAll(hierarchy.readText()).map { it.value }
+            nodes.filter { node ->
+                node.contains("Review downloads", ignoreCase = true) ||
+                    node.contains("batchLinks", ignoreCase = true) ||
+                    node.contains("android.widget.Button", ignoreCase = true)
+            }.joinToString(" | ").takeLast(3_000)
         }.getOrElse { "Unable to dump UI hierarchy: ${it.message}" }
         val window = runCatching {
-            device.executeShellCommand("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'").takeLast(1_000)
+            device.executeShellCommand("dumpsys window").lineSequence()
+                .filter { it.contains("mCurrentFocus") || it.contains("mFocusedApp") }
+                .joinToString(" ").takeLast(500)
         }.getOrElse { "Unable to read focused window: ${it.message}" }
-        return "package=${device.currentPackageName}; focusedWindow=$window; hierarchy=$dump"
+        return "package=${device.currentPackageName}; focusedWindow=$window; visibleControls=$controls"
     }
 
     private fun setResolver(activity: MainActivity, resolver: MediaPageLinkResolver) {

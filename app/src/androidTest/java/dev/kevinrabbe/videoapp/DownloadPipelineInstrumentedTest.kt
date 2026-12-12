@@ -120,14 +120,15 @@ class DownloadPipelineInstrumentedTest {
     @Test
     fun htmlMasqueradingAsMp4NeverBecomesPlayable() {
         val html = "<html><title>not a video</title></html>".toByteArray()
-        LocalVideoServer(html, "video/mp4").use { server ->
+        val validVideo = instrumentation.context.assets.open("smoke.mp4").use { it.readBytes() }
+        InvalidThenGatedVideoServer(html, validVideo).use { server ->
             val store = LibraryStore(app)
             val manager = DownloadQueue(app, store)
             manager.setConcurrency(1)
             val queueKey = manager.enqueue(server.url("fake.mp4"), "Fake MP4", wifiOnly = false)
             val systemId = manager.snapshots().first { it.record.downloadId == queueKey }.record.systemDownloadId!!
             val videoId = "download-$systemId"
-            assertTrue("DownloadManager did not connect to the invalid-media fixture", server.awaitFirstRequest(10, TimeUnit.SECONDS))
+            assertTrue("DownloadManager did not connect to the invalid-media fixture", server.awaitInvalidRequest(10, TimeUnit.SECONDS))
             val nextKey = manager.enqueue(server.url("next.mp4"), "Next after invalid file", wifiOnly = false)
             try {
                 assertTrue("The system downloader must finish or reject the response", eventually(45_000) {
@@ -136,9 +137,11 @@ class DownloadPipelineInstrumentedTest {
                 })
                 assertFalse("Fake MP4 must not be published", manager.publishCompleted(systemId))
                 assertEquals(null, store.find(videoId))
+                val nextRequestReceived = server.awaitNextRequest(10, TimeUnit.SECONDS)
+                assertTrue("The next request should reach the server after the invalid video frees its slot", nextRequestReceived)
                 val nextStarted = eventually(10_000) {
                     manager.snapshots().firstOrNull { it.record.downloadId == nextKey }
-                        ?.record?.systemDownloadId != null
+                        ?.let { it.record.systemDownloadId != null && it.state in setOf(DownloadState.QUEUED, DownloadState.DOWNLOADING) } == true
                 }
                 val queueAfterRejection = manager.snapshots()
                 assertTrue(
@@ -150,6 +153,10 @@ class DownloadPipelineInstrumentedTest {
                         },
                     nextStarted
                 )
+                server.releaseNextResponse()
+                assertTrue("The next valid video should finish after its response is released", eventually(20_000) {
+                    store.all().any { it.id != videoId && it.sourceUrlHash == DownloadUrlIdentity.key(server.url("next.mp4")) }
+                })
                 val retryId = manager.retry(queueKey)
                 try {
                     assertEquals("Retry should preserve the queue entry", queueKey, retryId)
@@ -222,51 +229,60 @@ class DownloadPipelineInstrumentedTest {
             }
     }.getOrElse { "query-error:${it.message}" }
 
-    private class LocalVideoServer(
-        private val body: ByteArray,
-        private val contentType: String
+    private class InvalidThenGatedVideoServer(
+        private val invalidBody: ByteArray,
+        private val validBody: ByteArray
     ) : Closeable {
         private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
-        private val accepted = CountDownLatch(1)
+        private val invalidAccepted = CountDownLatch(1)
+        private val nextAccepted = CountDownLatch(1)
+        private val releaseNext = CountDownLatch(1)
         private val thread = Thread({
             while (!socket.isClosed) {
                 try {
-                    socket.accept().use { client ->
-                        accepted.countDown()
-                        client.soTimeout = 5_000
-                        val input = client.getInputStream().bufferedReader(Charsets.US_ASCII)
-                        while (true) {
-                            val line = input.readLine() ?: break
-                            if (line.isEmpty()) break
+                    val client = socket.accept()
+                    Thread({
+                        client.use {
+                            it.soTimeout = 5_000
+                            val input = it.getInputStream().bufferedReader(Charsets.US_ASCII)
+                            val requestPath = input.readLine().orEmpty().split(' ').getOrNull(1).orEmpty()
+                            while (true) {
+                                val line = input.readLine() ?: break
+                                if (line.isEmpty()) break
+                            }
+                            val isNext = requestPath.endsWith("/next.mp4")
+                            val body = if (isNext) validBody else invalidBody
+                            if (isNext) {
+                                nextAccepted.countDown()
+                                releaseNext.await(30, TimeUnit.SECONDS)
+                            } else {
+                                invalidAccepted.countDown()
+                            }
+                            val output = it.getOutputStream()
+                            output.write((
+                                "HTTP/1.1 200 OK\r\n" +
+                                    "Content-Type: video/mp4\r\n" +
+                                    "Content-Length: ${body.size}\r\n" +
+                                    "Accept-Ranges: bytes\r\n" +
+                                    "Connection: close\r\n\r\n"
+                                ).toByteArray(Charsets.US_ASCII))
+                            output.write(body)
+                            output.flush()
                         }
-                        val output = client.getOutputStream()
-                        val headers = (
-                            "HTTP/1.1 200 OK\r\n" +
-                            "Content-Type: $contentType\r\n" +
-                            "Content-Length: ${body.size}\r\n" +
-                            "Accept-Ranges: bytes\r\n" +
-                            "Connection: close\r\n\r\n"
-                        )
-                        output.write(headers.toByteArray(Charsets.US_ASCII))
-                        output.write(body)
-                        output.flush()
-                    }
+                    }, "invalid-then-gated-video-response").apply { isDaemon = true; start() }
                 } catch (_: SocketException) {
                     break
-                } catch (_: Exception) {
-                    if (socket.isClosed) break
                 }
             }
-        }, "offline-fixture-server").apply {
-            isDaemon = true
-            start()
-        }
+        }, "invalid-then-gated-video-server").apply { isDaemon = true; start() }
 
-        fun url(name: String): String = "http://127.0.0.1:${socket.localPort}/$name"
-
-        fun awaitFirstRequest(timeout: Long, unit: TimeUnit): Boolean = accepted.await(timeout, unit)
+        fun url(path: String) = "http://127.0.0.1:${socket.localPort}/$path"
+        fun awaitInvalidRequest(timeout: Long, unit: TimeUnit) = invalidAccepted.await(timeout, unit)
+        fun awaitNextRequest(timeout: Long, unit: TimeUnit) = nextAccepted.await(timeout, unit)
+        fun releaseNextResponse() = releaseNext.countDown()
 
         override fun close() {
+            releaseNext.countDown()
             if (!socket.isClosed) socket.close()
             thread.join(TimeUnit.SECONDS.toMillis(2))
         }
@@ -315,3 +331,4 @@ class DownloadPipelineInstrumentedTest {
         }
     }
 }
+
