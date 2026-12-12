@@ -56,8 +56,7 @@ jobs:
           script: |
             set -euo pipefail
             chmod +x gradlew
-            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.kevinrabbe.videoapp.PlaybackInteractionInstrumentedTest#doubleTapSeekIntervalAndDirectionPersistAcrossRecreation --rerun-tasks --stacktrace
-            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.kevinrabbe.videoapp.PlaybackInteractionInstrumentedTest#doubleTapSeekIntervalAndDirectionPersistAcrossRecreation --rerun-tasks --stacktrace
+            ./gradlew :app:connectedDebugAndroidTest --stacktrace
             # Keep loops/heredocs in a separate script: emulator-runner executes
             # each script entry via sh -c, so multiline loops cannot be inline.
             bash .github/scripts/offline-startup-benchmark.sh
