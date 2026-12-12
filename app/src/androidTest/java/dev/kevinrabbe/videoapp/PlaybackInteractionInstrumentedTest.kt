@@ -225,10 +225,14 @@ class PlaybackInteractionInstrumentedTest {
                     player.pause()
                     player.currentPosition in 19_000L..22_000L
                 }
-                val rightPlayer = activityRef.get().findViewById<PlayerView>(R.id.playerView).player!!
+                val rightState = AtomicReference<Pair<Long, Long>>()
+                scenario.onActivity { activity ->
+                    val player = activity.findViewById<PlayerView>(R.id.playerView).player!!
+                    rightState.set(player.currentPosition to player.duration)
+                }
                 assertTrue(
                     "Right-side double tap should seek forward by 15 seconds; " +
-                        "position=${rightPlayer.currentPosition}ms, duration=${rightPlayer.duration}ms",
+                        "position=${rightState.get().first}ms, duration=${rightState.get().second}ms",
                     rightSeekReached
                 )
 
