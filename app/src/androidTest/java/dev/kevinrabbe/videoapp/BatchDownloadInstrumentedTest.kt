@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.TextView
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ActivityScenario
@@ -114,10 +115,12 @@ class BatchDownloadInstrumentedTest {
             val directUrl = server.url("duplicate.mp4")
             val failedPage = "https://archive.org/details/temporary-failure"
             val resolver = FixtureResolver(failedPage, null, null)
+            val activeActivity = AtomicReference<MainActivity>()
             try {
                 val scenario = ActivityScenario.launch(MainActivity::class.java)
                 try {
                     scenario.onActivity { activity ->
+                        activeActivity.set(activity)
                         setResolver(activity, resolver)
                         activity.findViewById<CheckBox>(R.id.wifiOnlyDownloads).isChecked = false
                         activity.findViewById<Button>(R.id.addBatch).performClick()
@@ -136,12 +139,16 @@ class BatchDownloadInstrumentedTest {
                     click("Review downloads")
                     assertTrue(waitForText("temporary metadata failure", 5_000))
                     click("Add to queue")
-                    assertTrue("Duplicate direct links should enqueue once and report one duplicate", eventuallyOnInstrumentationThread(10_000) {
-                        waitForText("1 queued · 1 duplicates skipped", 100) &&
-                            DownloadQueue(app, store).snapshots().count { it.record.url == directUrl } == 1
+                    assertTrue("Duplicate direct links should enqueue once", eventuallyOnInstrumentationThread(10_000) {
+                        DownloadQueue(app, store).snapshots().count { it.record.url == directUrl } == 1
                     })
-                    assertTrue("Queue-wide progress should be visible for the persistent queued item", eventuallyOnInstrumentationThread(5_000) {
-                        waitForText("Queue: 1 videos", 100)
+                    assertTrue("The accepted and skipped counts should be reported in the main status view", eventually(5_000) {
+                        activeActivity.get()?.findViewById<TextView>(R.id.status)?.text
+                            ?.toString()?.contains("1 queued · 1 duplicates skipped") == true
+                    })
+                    assertTrue("Queue-wide progress should be visible for the persistent queued item", eventually(5_000) {
+                        val summary = activeActivity.get()?.findViewById<TextView>(R.id.queueProgressSummary)
+                        summary?.isShown == true && summary.text.contains("Queue: 1 videos")
                     })
                     assertTrue("The local server should receive the one accepted unique URL", server.awaitFirstRequest(10, TimeUnit.SECONDS))
 
@@ -152,7 +159,10 @@ class BatchDownloadInstrumentedTest {
                     ) as MainActivity
                     try {
                         assertTrue("Aggregate queue progress should be rebuilt from persisted queue state after process restart",
-                            waitForText("Queue: 1 videos", 10_000))
+                            eventually(10_000) {
+                                val summary = relaunched.findViewById<TextView>(R.id.queueProgressSummary)
+                                summary.isShown && summary.text.contains("Queue: 1 videos")
+                            })
                         server.releaseResponse()
                         assertTrue("The confirmed item should finish after the process restarts", eventually(20_000) {
                             store.all().any { it.id !in beforeIds && it.sourceUrlHash == DownloadUrlIdentity.key(directUrl) }
