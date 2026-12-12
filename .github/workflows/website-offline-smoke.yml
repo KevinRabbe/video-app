@@ -58,9 +58,7 @@ jobs:
             set -euo pipefail
             chmod +x gradlew
             ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PincludeLiveSourceSmoke=true --stacktrace
-            test_class=dev.kevinrabbe.videoapp.InternetArchiveOfflinePlaybackInstrumentedTest
-            if [ -n "${TEST_METHOD:-}" ]; then test_class="${test_class}#${TEST_METHOD}"; fi
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            if [ -n "${TEST_METHOD:-}" ]; then adb shell am instrument -w -e class "dev.kevinrabbe.videoapp.InternetArchiveOfflinePlaybackInstrumentedTest#${TEST_METHOD}" dev.kevinrabbe.videoapp.test/androidx.test.runner.AndroidJUnitRunner; else adb shell am instrument -w -e class dev.kevinrabbe.videoapp.InternetArchiveOfflinePlaybackInstrumentedTest dev.kevinrabbe.videoapp.test/androidx.test.runner.AndroidJUnitRunner; fi
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell am instrument -w -e class "$test_class" dev.kevinrabbe.videoapp.test/androidx.test.runner.AndroidJUnitRunner
       - name: Upload source smoke reports
