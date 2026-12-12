@@ -64,7 +64,7 @@ jobs:
             set -euo pipefail
             chmod +x gradlew
             if [ -n "${TEST_CLASS:-}" ]; then ./gradlew :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$TEST_CLASS" --stacktrace; else ./gradlew :app:connectedDebugAndroidTest --stacktrace; fi
-            if [ -z "${TEST_CLASS:-}" ]; then ./gradlew :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=dev.kevinrabbe.videoapp.BatchDownloadInstrumentedTest#queueItemSurvivesProcessRestart" "-Pandroid.testInstrumentationRunnerArguments.queueRestartStage=prepare" --stacktrace && adb shell am force-stop dev.kevinrabbe.videoapp && ./gradlew :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=dev.kevinrabbe.videoapp.BatchDownloadInstrumentedTest#queueItemSurvivesProcessRestart" "-Pandroid.testInstrumentationRunnerArguments.queueRestartStage=verify" --stacktrace; fi
+            if [ -z "${TEST_CLASS:-}" ]; then ./gradlew :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=dev.kevinrabbe.videoapp.BatchDownloadInstrumentedTest#queueItemSurvivesProcessRestart" "-Pandroid.testInstrumentationRunnerArguments.queueRestartStage=prepare" --stacktrace && adb shell am force-stop dev.kevinrabbe.videoapp && adb shell am instrument -w -e class "dev.kevinrabbe.videoapp.BatchDownloadInstrumentedTest#queueItemSurvivesProcessRestart" -e queueRestartStage=verify dev.kevinrabbe.videoapp.test/androidx.test.runner.AndroidJUnitRunner; fi
             # Keep loops/heredocs in a separate script: emulator-runner executes
             # each script entry via sh -c, so multiline loops cannot be inline.
             bash .github/scripts/offline-startup-benchmark.sh
