@@ -173,10 +173,14 @@ class BatchDownloadInstrumentedTest {
         val input = device.wait(Until.findObject(By.res(app.packageName, "batchLinks")), 5_000)
             ?: throw AssertionError("Batch URL field was not shown")
         input.text = text
-        if (device.findObject(By.pkg("com.google.android.inputmethod.latin")) != null) {
+        if (isSoftKeyboardShown()) {
             device.pressBack()
+            device.waitForIdle()
         }
-        device.waitForIdle()
+        assertTrue("The batch dialog should remain open after hiding the keyboard",
+            device.wait(Until.hasObject(By.res(app.packageName, "batchLinks")), 2_000))
+        assertTrue("The software keyboard should be hidden before locating dialog buttons; ${softKeyboardState().takeLast(1_000)}",
+            !isSoftKeyboardShown())
     }
 
     private fun click(text: String) {
@@ -188,6 +192,11 @@ class BatchDownloadInstrumentedTest {
 
     private fun waitForText(text: String, timeoutMs: Long): Boolean =
         device.wait(Until.hasObject(By.textContains(text)), timeoutMs)
+
+    private fun isSoftKeyboardShown(): Boolean =
+        softKeyboardState().let { it.contains("mInputShown=true") || it.contains("mShowRequested=true") }
+
+    private fun softKeyboardState(): String = device.executeShellCommand("dumpsys input_method")
 
     private fun setResolver(activity: MainActivity, resolver: MediaPageLinkResolver) {
         MainActivity::class.java.getDeclaredField("pageResolver").run {
