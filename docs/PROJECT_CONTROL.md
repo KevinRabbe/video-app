@@ -4,7 +4,20 @@
 **Branch:** codex/issue-1-url-downloads. **Draft PR:** [#2](https://github.com/KevinRabbe/video-app/pull/2). No merge authorized.
 **Reviewed:** 2026-12-12. **Verified application checkpoint:** `e3f15195020ad66395d44764826f0f4e9cc059e6`.
 
-**Current phase: owner acceptance testing. No new autonomous implementation assignment.** Do not restart completed milestones. Reopen development only for concrete defects, explicitly authorized source work or new owner requirements.
+**Current phase: PROJECT ON HOLD — core use case not delivered.**
+
+## Owner's mandatory go/no-go gate (2026-12-12)
+
+The owner has explicitly rejected all further secondary development until at least ONE of the three originally requested sources — YouTube, AniWorld, or SerienStream (S.to) — works for the intended offline viewing use case. Current result: **0/3**. Prior implementation and test results do not satisfy this gate.
+
+- Freeze application improvements, UI changes, performance work, additional regression tests, signing work, and unrelated source adapters. Do not spend more development time on Wikipedia/Commons, Internet Archive, media.ccc.de, PeerTube or substitute sources.
+- The only possible next goal is demonstrating a permitted, authorized route for an actual video page from one of the three named sources, resulting in a locally saved playable video with audio and video that the owner can verify offline on the phone.
+- A generic direct-file fixture, a mock adapter, successful compilation, a passing test count, a new support-list entry, or use of a separate service's official offline app is not evidence that this project's gate has been met.
+- No DRM or access-control circumvention or unauthorized copying. If a permitted route cannot be established, leave the project on hold and report that blocker. Do not fill the gap with unrelated work.
+- Only minimal implementation and verification directly necessary to establish the core source gate may be considered after a concrete authorized route is identified. Do not restart ordinary development until the owner confirms the source works for the intended use case and authorizes continuation.
+- Preserve the existing repository as-is; no deletion, merge or destructive operation has been authorized.
+
+This gate supersedes every historical task, acceptance-testing plan and continuation instruction below. The repository is not a successful delivery of the owner's requested app.
 
 This document is the authoritative execution plan. The earlier six milestones are a coverage map, not six tasks to repeat. AGENTS.md defines execution rules and documentation ownership. Codex reports new evidence in PR comments; management alone changes this document.
 
@@ -36,9 +49,9 @@ Historical evidence: [implementation](IMPLEMENTATION.md), [source decisions](SOU
 - **T05: blocked.** Original requested sources remain unsupported pending an authorized interface or appropriately authorized media.
 - **T06: automated gate passed.** Owner-key installation/update, real phone usage and document picker remain pending. This is a test candidate, not confirmation of the original use case.
 
-## Next action — owner acceptance
+## Historical owner acceptance plan (suspended by the core-source gate)
 
-Use the verified debug APK on a test installation with no valuable existing private media, or build a stable owner-signed APK before creating a persistent library. Do not uninstall an existing valuable library to force an update. Check real phone launch, permitted page sharing/download, airplane-mode playback and resume, physical double taps, audio/subtitle selection (including SRT), sleep timer, next episode, Home-to-PiP, mixed batch review, actual export/cancel and data-preserving signed update. Report specific defects with reproduction steps. Owner signing requires private owner-controlled configuration; no secrets in chat or source. No merge authorized.
+If the owner later lifts the hold, use the verified debug APK on a test installation with no valuable existing private media, or build a stable owner-signed APK before creating a persistent library. Do not uninstall an existing valuable library to force an update. Check real phone launch, permitted page sharing/download, airplane-mode playback and resume, physical double taps, audio/subtitle selection (including SRT), sleep timer, next episode, Home-to-PiP, mixed batch review, actual export/cancel and data-preserving signed update. Report specific defects with reproduction steps. Owner signing requires private owner-controlled configuration; no secrets in chat or source. No merge authorized.
 
 ## Historical acceptance criteria (not active work orders)
 
