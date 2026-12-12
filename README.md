@@ -19,13 +19,13 @@ An **offline-first personal Android video library**, written in Kotlin with Medi
 - Open the app without a network connection; watch saved videos with Media3, playback-position resume and Picture-in-Picture.
 - Manual landscape button, rename/delete, series groups, season/episode labels, filename suggestions, library search and sorting, watched/in-progress filters, Continue Watching, and locally cached thumbnails.
 - Playback options include external SRT/VTT subtitles, embedded audio/subtitle track selection, speed control, configurable double-tap seeking, a sleep timer and next-episode playback.
-- Batch-add up to 50 direct media links with optional series/episode metadata; batch mode skips duplicates and follows the same concurrency/network preferences as the queue.
+- Batch-add up to 50 direct media or supported video-page links with per-item quality review, explicit confirmation and optional series/episode metadata. Batch mode skips duplicates and follows the same concurrency/network preferences as the queue; queue-wide progress survives restart.
 - Optional watched-video cleanup defaults off. Choose 7/30/90 days and protect any video from cleanup individually.
 - Saved local video files are not treated as temporary cache. They remain until explicit deletion, enabled watched-video cleanup, clearing app data or uninstall.
 
 **Source verification:** Wikimedia Commons was verified with a CC BY 2.0 original WebM, licence/creator metadata and audio/video checks. media.ccc.de was verified with a permitted CC BY 4.0 page and small MP4 quality in [live workflow run #22](https://github.com/KevinRabbe/video-app/actions/runs/48837779206). Internet Archive page sharing, title and quality selection, download, combined audio/video, offline playback with no validated network, resume, and PiP passed in [Android emulator run #14](https://github.com/KevinRabbe/video-app/actions/runs/48704490695). PeerTube has parser tests but still needs a live-instance end-to-end check. Physical-phone behavior is unverified.
 
-**Batch limitation:** Batch mode accepts direct video-file links. Website adapters do not currently enumerate series episodes.
+**Batch limitation:** Batch mode accepts pasted direct and supported page links; website adapters do not currently enumerate series episodes.
 
 **Not implemented:** YouTube, AniWorld and SerienStream page extraction. Their page links remain unsupported; use official offline features where available. The ten-entry source view shows which page adapters are implemented or still under evaluation. No DRM/access bypass exists.
 
@@ -48,4 +48,4 @@ GitHub Actions runs JVM tests, assembles APKs, and runs an Android 15 emulator t
 
 APK updates must use a compatible signing certificate. Debug APKs built by fresh CI runners may not share the same debug key and therefore should **not** be relied upon for updating an existing installation with valuable offline videos. A separate opt-in personal-release workflow accepts a privately stored stable signing key; **no signing key is committed to this repository**. Read [docs/INSTALLATION.md](docs/INSTALLATION.md) before installing the app on your main phone.
 
-This remains an in-progress personal project; draft PR #2 should not be merged without explicit instruction.
+The automated test candidate is ready for owner phone acceptance: [build #169](https://github.com/KevinRabbe/video-app/actions/runs/48958252397), [38/38 emulator tests](https://github.com/KevinRabbe/video-app/actions/runs/48958252479). Physical-device checks and the original requested sources remain unresolved. Draft PR #2 should not be merged without explicit instruction.

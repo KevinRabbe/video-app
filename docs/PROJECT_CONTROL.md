@@ -2,7 +2,9 @@
 
 **Product owner:** Kevin. **Management:** ChatGPT. **Implementation:** Codex.
 **Branch:** codex/issue-1-url-downloads. **Draft PR:** [#2](https://github.com/KevinRabbe/video-app/pull/2). No merge authorized.
-**Reviewed:** 2026-12-11. **Verified starting checkpoint:** `9a6e87b242b0693331075e83d12c147886f763cb`.
+**Reviewed:** 2026-12-12. **Verified application checkpoint:** `e3f15195020ad66395d44764826f0f4e9cc059e6`.
+
+**Current phase: owner acceptance testing. No new autonomous implementation assignment.** Do not restart completed milestones. Reopen development only for concrete defects, explicitly authorized source work or new owner requirements.
 
 This document is the authoritative execution plan. The earlier six milestones are a coverage map, not six tasks to repeat. AGENTS.md defines execution rules and documentation ownership. Codex reports new evidence in PR comments; management alone changes this document.
 
@@ -10,24 +12,37 @@ This document is the authoritative execution plan. The earlier six milestones ar
 
 Deliver a reliable personal offline video utility: share or paste a permitted link, choose a downloadable video, queue it, watch it offline, organize episodes, and retain data across updates. No commercial release work or speculative performance optimization. The owner's requested sources matter; unrelated source additions do not substitute for them.
 
-## Verified baseline — do not reimplement
+## Verified application checkpoint
 
-[Build #108](https://github.com/KevinRabbe/video-app/actions/runs/48877071451) and [emulator #85](https://github.com/KevinRabbe/video-app/actions/runs/48877071411) passed at the exact starting checkpoint. The emulator ran **25/25 tests, zero skipped and zero failed**, and verified that a same-key version 1-to-2 update preserved the library index and video data. [Debug APK](https://github.com/KevinRabbe/video-app/actions/runs/48877071451/artifacts/16570216710).
+[Build #169](https://github.com/KevinRabbe/video-app/actions/runs/48958252397) passed at the exact application checkpoint. [Emulator #148](https://github.com/KevinRabbe/video-app/actions/runs/48958252479) passed 38/38 instrumented tests, zero skipped and zero failed, plus two separate forced-process-stop recovery checks and the disposable same-key upgrade check. [Live-source #48](https://github.com/KevinRabbe/video-app/actions/runs/48958248178) passed its reachable cases; PeerTube was explicitly skipped. [Debug APK ZIP](https://github.com/KevinRabbe/video-app/actions/runs/48958252397/artifacts/16610406892). [Codex evidence](https://github.com/KevinRabbe/video-app/pull/2#issuecomment-7649405826).
 
-| Milestone | Current assessment |
+| Milestone | Management assessment |
 | --- | --- |
-| M1 Website-to-offline | Initial pipeline verified with permitted Internet Archive, Commons and media.ccc.de fixtures. PeerTube resolver tested; live case skipped due to DNS. YouTube, AniWorld and SerienStream unsupported after source-permission review. |
-| M2 Queue/storage/export | Implemented and regression-verified. Persistent order, recovery, concurrency 1–3 (default 2), duplicate protection, retry/cancel, storage and export safety. Actual SAF picker manual check outstanding. |
-| M3 Library | Implemented with unit/emulator evidence: series, episode metadata, filters/search/sort, Continue Watching, local thumbnails, group removal preserving media. Explicit legacy-data migration evidence still needs review. |
-| M4 Playback | Implemented: subtitles, track selection, speed, seek gestures, sleep timer, next episode. Resume/PiP tested; individual interactive controls need direct evidence. |
-| M5 Batch/cleanup | Direct-link batch (up to 50) and series metadata implemented; retention/protection tested. Website collection selection and batch UI/progress evidence outstanding. |
-| M6 Installation | Disposable same-key upgrade passed. Owner-key signing, real phone installation/update and manual UI checks remain owner-dependent. |
+| M1 Website-to-offline | Internet Archive, Commons and media.ccc.de verified for permitted samples. PeerTube live unverified; three originally requested sites unsupported. |
+| M2 Queue/storage/export | Verified automated behavior including real process recovery; native picker remains a phone check. |
+| M3 Library | Legacy library/queue migration, series reassignment, metadata, retention and thumbnail tests present and passing. |
+| M4 Playback | Targeted audio/speed, embedded subtitle and external VTT cues, detector seek behavior, timer and episode transition verified. Real touch routing, SRT-specific rendering and actual picker interaction remain unverified. |
+| M5 Batch/cleanup | Mixed supported page and direct links, review/quality selection, cancellation, partial failure, duplicates, series metadata, persistent queue-wide progress and local playback tested. Automatic source collection enumeration not implemented. |
+| M6 Installation | Disposable same-key upgrade passed. Owner-key configuration and actual phone acceptance remain pending. |
 
-Historical evidence: [implementation](IMPLEMENTATION.md), [source decisions](SOURCE_ADAPTERS.md), [installation](INSTALLATION.md). Prior milestone headings and older PR notes are not new instructions.
+Historical evidence: [implementation](IMPLEMENTATION.md), [source decisions](SOURCE_ADAPTERS.md), [installation](INSTALLATION.md). Earlier task descriptions are preserved below for traceability, not as instructions to redo work.
 
-## Ordered remaining work
+## Acceptance dispositions — December 12
 
-Status definitions: OPEN = actionable; PARTIAL = implemented but specified acceptance evidence missing; BLOCKED = external/owner dependency; VERIFIED = acceptance evidence sufficient. Inspect current code/tests and existing CI before adding anything. A task proven by existing evidence does not require code churn. Work through all actionable items in this order; continue automatically, skipping blockers.
+- **T01: automated acceptance passed with explicit limitations.** Direct detector injection verifies seek behavior, not Android window touch delivery. Embedded and VTT cues tested; external SRT-specific playback and picker interaction still need a device check. No repeated emulator injection experiments without new evidence.
+- **T02: implemented and verified for user-supplied mixed links.** Aggregate progress is queue-wide, not a persistent historical batch ledger. Source collection/episode-list enumeration was not implemented or independently shown to be impossible; management defers it pending actual user need and a permitted source/interface. Do not equate pasted page batches with one-click series discovery.
+- **T03: verified.** Legacy media bytes, positions, durations, queue ID and metadata preserved by migration tests; series moves preserve bytes, retention protection survives reopening.
+- **T04: automated failure handling verified; PeerTube live externally blocked.** Multiple hosts attempted, latest live skip at video.macver.org. No claim of live compatibility; retry only with a materially different reachable permitted fixture/environment.
+- **T05: blocked.** Original requested sources remain unsupported pending an authorized interface or appropriately authorized media.
+- **T06: automated gate passed.** Owner-key installation/update, real phone usage and document picker remain pending. This is a test candidate, not confirmation of the original use case.
+
+## Next action — owner acceptance
+
+Use the verified debug APK on a test installation with no valuable existing private media, or build a stable owner-signed APK before creating a persistent library. Do not uninstall an existing valuable library to force an update. Check real phone launch, permitted page sharing/download, airplane-mode playback and resume, physical double taps, audio/subtitle selection (including SRT), sleep timer, next episode, Home-to-PiP, mixed batch review, actual export/cancel and data-preserving signed update. Report specific defects with reproduction steps. Owner signing requires private owner-controlled configuration; no secrets in chat or source. No merge authorized.
+
+## Historical acceptance criteria (not active work orders)
+
+Status definitions: OPEN = actionable; PARTIAL = implemented but specified acceptance evidence missing; BLOCKED = external/owner dependency; VERIFIED = acceptance evidence sufficient. Inspect current code/tests and existing CI before adding anything. A task proven by existing evidence does not require code churn. These are the original criteria; the acceptance dispositions above supersede the old status labels. Do not restart the historical queue.
 
 ### T01 — Playback interaction verification (OPEN, M4)
 
@@ -53,8 +68,8 @@ YouTube, AniWorld and SerienStream were explicitly reviewed in SOURCE_ADAPTERS.m
 
 Once actionable work is done, run the full relevant regression suite on one final code checkpoint, including the permitted website smoke workflow where available. Record exact run URLs, passing counts, skipped cases and APK artifact. Review same-key upgrade, offline playback, data retention and export evidence. Verify any still-missing automated export cases without duplicating already-proven helper tests. Leave phone-only checks explicit: install and update with owner's stable key, actual document-picker export/cancel, real playback controls, Home gesture PiP, and real permitted-source usage. Do not generate or request private keys in chat. Do not uninstall a valuable library to force an upgrade.
 
-## Completion gate
+## Original completion gate (historical)
 
 Automated development is complete when T01–T04 and T06 have sufficient evidence for all technically achievable criteria, regressions pass on a final checkpoint, a usable APK exists and all remaining genuinely blocked/manual items are listed individually. T05 stays blocked unless new authorization is available. Do not label the full original user experience complete while those requested sources or phone checks remain unresolved.
 
-Report task ID, result, commit, tests/run URLs, skips, limitations and the next actionable task in PR comments. Management will review the actual repository and update this file. No routine handoff; do not restart M1–M6.
+For newly authorized fixes, report task ID, result, commit, test URLs, skips and limitations in PR comments. Management updates this document. Do not restart M1–M6.

@@ -217,3 +217,11 @@ Emulator run #11 executed all 9 Android instrumentation tests with zero failures
 - The live PeerTube test now targets the PeerTube project's [documented demo video](https://peertube.cpy.re/videos/watch/da2b08d4-a242-4170-b32a-4ec8cbdca701), on its documented stable demonstration instance. This is a more appropriate smoke-test fixture, but still does not count as live verification because the runner again could not resolve `peertube.cpy.re` in [run #26](https://github.com/KevinRabbe/video-app/actions/runs/48875020632).
 - Current head [1061416](https://github.com/KevinRabbe/video-app/commit/1061416aeb10fb9ae32a1e5035d5d01714b76e4c) passed [Android build #106](https://github.com/KevinRabbe/video-app/actions/runs/48875029192) and [Android emulator run #83](https://github.com/KevinRabbe/video-app/actions/runs/48875029193), with all 25 instrumented tests passing (0 skipped, 0 failed). The installable debug APK is available as [video-app-debug-apk](https://github.com/KevinRabbe/video-app/actions/runs/48875029192/artifacts/16569742001).
 - The in-app source view remains capped at ten entries. PeerTube stays marked unverified until a reachable live instance completes the download test. Physical-phone behavior and using Android's real document picker remain manual checks.
+
+
+## Management acceptance review — 2026-12-12
+
+- Application checkpoint `e3f15195020ad66395d44764826f0f4e9cc059e6`: build #169, full emulator #148 (38/38; no failures or skips), separate forced-stop prepare/verify checks (1/1 each), same-key upgrade, and live-source #48 (PeerTube skipped) passed their stated gates. See [PROJECT_CONTROL.md](PROJECT_CONTROL.md) for links and exact limitations.
+- Added mixed direct/page batch review with quality selection and explicit confirmation, queue-wide progress, legacy data migration tests, playback interaction tests and resolver failure/retry tests. No source collection enumeration.
+- Playback tests verify detector/player seek behavior, not device touch routing. Embedded subtitle and external VTT cue checks passed; SRT-specific interaction and real picker are manual acceptance items.
+- Automated candidate accepted for phone testing; original requested sites remain unsupported, PeerTube live is unverified, private signing and physical-device acceptance remain outstanding. No new development goal or merge approved.

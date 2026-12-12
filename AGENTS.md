@@ -20,6 +20,15 @@ Kevin is the product owner. ChatGPT manages requirements, roadmap, acceptance cr
 6. No routine fresh-chat handoff, restart prompt or voluntary pause at milestone boundaries. Finish only when all actionable approved tasks are satisfied, every remaining task requires owner/third-party intervention, or an unavoidable execution limit prevents continuing. In the last case, report the exact limit and unfinished work. Never claim background execution after the session ends.
 7. Keep draft PR #2 open and unmerged. No destructive git operations or merge without explicit owner approval.
 
+## Engineering autonomy and debugging
+
+Management defines product requirements and acceptance criteria; Codex chooses technical implementation, test design and temporary debugging plans. Keep AGENTS.md stable; new product goals belong in PROJECT_CONTROL.md. An owner-approved task can be split into independently actionable pieces.
+
+- Check arithmetic, fixture assumptions, thread/lifecycle state, coordinate systems and expected values before costly emulator runs.
+- Prefer deterministic JVM tests for pure logic, Android integration tests for framework behavior, and end-to-end tests for actual user journeys. Use targeted instrumentation during diagnosis and restore full regression coverage before acceptance.
+- After repeated unsuccessful fixes, isolate the failure and record a testable root-cause hypothesis before changing production code. Do not confuse direct detector injection with real screen input. When a remaining check genuinely requires a physical device or external access, report it and proceed with independent authorized tasks.
+- Do not invent new tasks to keep running after the authorized work queue is exhausted. An owner-acceptance phase is a valid stopping condition.
+
 ## Product constraints
 
 - Personal-use Android app, not a commercial product or demo. Native Kotlin/Media3; minSdk 26. Current startup performance is sufficient: no speculative optimization or unnecessary architectural rewrites.
