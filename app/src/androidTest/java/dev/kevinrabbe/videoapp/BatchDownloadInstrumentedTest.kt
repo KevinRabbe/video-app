@@ -107,10 +107,8 @@ class BatchDownloadInstrumentedTest {
     @Test
     fun queueItemSurvivesProcessRestart() {
         val stage = InstrumentationRegistry.getArguments().getString("queueRestartStage")
-        val restartPrefs = app.getSharedPreferences("queue_restart_instrumentation", Context.MODE_PRIVATE)
         val queue = DownloadQueue(app, store)
         val url = "http://127.0.0.1:1/process-restart.mp4"
-        val title = "Process restart fixture"
 
         fun hasQueuedItem(): Boolean = queue.snapshots().any { it.record.url == url }
         fun progressVisible(activity: MainActivity): Boolean {
@@ -121,22 +119,24 @@ class BatchDownloadInstrumentedTest {
         when (stage) {
             "prepare" -> {
                 clearQueue()
-                restartPrefs.edit().clear().commit()
                 val originalProcessId = AtomicReference<Int>()
                 ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                     scenario.onActivity { originalProcessId.set(android.os.Process.myPid()) }
+                    val processId = originalProcessId.get() ?: -1
+                    assertTrue("The original app process ID should be captured", processId > 0)
+                    val title = "Process restart fixture pid-$processId"
                     queue.enqueue(url, title, false, null, null, null)
                     assertTrue("The queue fixture should be persisted before the process is stopped",
-                        eventuallyOnInstrumentationThread(10_000) { hasQueuedItem() })
-                    assertTrue("The original app process ID should be recorded",
-                        restartPrefs.edit().putString("url", url)
-                            .putInt("pid", originalProcessId.get() ?: -1).commit())
+                        eventuallyOnInstrumentationThread(10_000) {
+                            queue.snapshots().any { it.record.url == url && it.record.title == title }
+                        })
                 }
             }
             "verify" -> {
-                val expectedUrl = restartPrefs.getString("url", null)
-                    ?: throw AssertionError("The process-restart fixture marker was not saved")
-                val expectedProcessId = restartPrefs.getInt("pid", -1)
+                val fixture = queue.snapshots().singleOrNull { it.record.url == url }
+                    ?: throw AssertionError("The queued process-restart fixture was not persisted")
+                val expectedProcessId = Regex("""pid-(\\d+)""").find(fixture.record.title)
+                    ?.groupValues?.get(1)?.toIntOrNull() ?: -1
                 val activity = AtomicReference<MainActivity>()
                 val currentProcessId = AtomicReference<Int>()
                 try {
@@ -148,22 +148,18 @@ class BatchDownloadInstrumentedTest {
                         assertTrue("The app process should have restarted before verification",
                             expectedProcessId > 0 && currentProcessId.get() != expectedProcessId)
                         assertTrue("The queued item should be restored from persistent state",
-                            eventuallyOnInstrumentationThread(10_000) {
-                                queue.snapshots().any { it.record.url == expectedUrl }
-                            })
+                            eventuallyOnInstrumentationThread(10_000) { hasQueuedItem() })
                         assertTrue("Aggregate queue progress should reappear after process restart",
                             eventually(10_000) { activity.get()?.let(::progressVisible) == true })
                     }
                 } finally {
                     clearQueue()
-                    restartPrefs.edit().clear().commit()
                 }
             }
             else -> {
                 clearQueue()
-                restartPrefs.edit().clear().commit()
                 try {
-                    queue.enqueue(url, title, false, null, null, null)
+                    queue.enqueue(url, "Activity recreation fixture", false, null, null, null)
                     assertTrue("The queued item should be stored before Activity recreation",
                         eventuallyOnInstrumentationThread(10_000) { hasQueuedItem() })
                     val activity = AtomicReference<MainActivity>()
@@ -174,7 +170,6 @@ class BatchDownloadInstrumentedTest {
                     }
                 } finally {
                     clearQueue()
-                    restartPrefs.edit().clear().commit()
                 }
             }
         }
