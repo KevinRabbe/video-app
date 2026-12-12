@@ -2,12 +2,10 @@ package dev.kevinrabbe.videoapp
 
 import android.content.Context
 import android.content.Intent
-import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
-import android.widget.TextView
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ActivityScenario
@@ -139,14 +137,11 @@ class BatchDownloadInstrumentedTest {
                     assertTrue(waitForText("temporary metadata failure", 5_000))
                     click("Add to queue")
                     assertTrue("Duplicate direct links should enqueue once and report one duplicate", eventually(10_000) {
-                        val activity = resumedMainActivity()
-                        activity?.findViewById<TextView>(R.id.status)?.text?.contains("1 queued · 1 duplicates skipped") == true &&
+                        waitForText("1 queued · 1 duplicates skipped", 100) &&
                             DownloadQueue(app, store).snapshots().count { it.record.url == directUrl } == 1
                     })
                     assertTrue("Queue-wide progress should be visible for the persistent queued item", eventually(5_000) {
-                        resumedMainActivity()?.findViewById<TextView>(R.id.queueProgressSummary)?.let {
-                            it.visibility == View.VISIBLE && it.text.contains("Queue: 1 videos")
-                        } == true
+                        waitForText("Queue: 1 videos", 100)
                     })
                     assertTrue("The local server should receive the one accepted unique URL", server.awaitFirstRequest(10, TimeUnit.SECONDS))
 
@@ -156,11 +151,8 @@ class BatchDownloadInstrumentedTest {
                         Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     ) as MainActivity
                     try {
-                        assertTrue("Aggregate queue progress should be rebuilt from persisted queue state after process restart", eventually(10_000) {
-                            relaunched.findViewById<TextView>(R.id.queueProgressSummary)?.let {
-                            it.visibility == View.VISIBLE && it.text.contains("Queue: 1 videos")
-                            } == true
-                        })
+                        assertTrue("Aggregate queue progress should be rebuilt from persisted queue state after process restart",
+                            waitForText("Queue: 1 videos", 10_000))
                         server.releaseResponse()
                         assertTrue("The confirmed item should finish after the process restarts", eventually(20_000) {
                             store.all().any { it.id !in beforeIds && it.sourceUrlHash == DownloadUrlIdentity.key(directUrl) }
@@ -211,9 +203,15 @@ class BatchDownloadInstrumentedTest {
     }
 
     private fun resumedMainActivity(): MainActivity? =
-        androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
-            .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
-            .firstOrNull { it is MainActivity } as? MainActivity
+        AtomicReference<MainActivity?>().also { activity ->
+            instrumentation.runOnMainSync {
+                activity.set(
+                    androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                        .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
+                        .firstOrNull { it is MainActivity } as? MainActivity
+                )
+            }
+        }.get()
 
     private fun clearQueue() {
         runCatching { DownloadQueue(app, store).snapshots().forEach { DownloadQueue(app, store).cancel(it.record.downloadId) } }

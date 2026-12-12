@@ -254,12 +254,14 @@ class MediaPageResolverInstrumentedTest {
             val intent = Intent(app, PlaybackActivity::class.java)
                 .putExtra(PlaybackActivity.EXTRA_VIDEO_ID, id)
             ActivityScenario.launch<PlaybackActivity>(intent).use { scenario ->
-                val playerView = AtomicReference<PlayerView>()
-                scenario.onActivity { playerView.set(it.findViewById(R.id.playerView)) }
+                val ready = AtomicReference(false)
                 assertTrue("Existing local video should still play after metadata network failure", eventually(15_000) {
-                    playerView.get()?.player?.let {
-                        it.playbackState == Player.STATE_READY && it.duration >= 20_000L
-                    } == true
+                    scenario.onActivity { activity ->
+                        ready.set(activity.findViewById<PlayerView>(R.id.playerView).player?.let {
+                            it.playbackState == Player.STATE_READY && it.duration >= 20_000L
+                        } == true)
+                    }
+                    ready.get()
                 })
             }
         } finally {
