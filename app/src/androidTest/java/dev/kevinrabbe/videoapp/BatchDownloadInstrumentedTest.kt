@@ -136,11 +136,11 @@ class BatchDownloadInstrumentedTest {
                     click("Review downloads")
                     assertTrue(waitForText("temporary metadata failure", 5_000))
                     click("Add to queue")
-                    assertTrue("Duplicate direct links should enqueue once and report one duplicate", eventually(10_000) {
+                    assertTrue("Duplicate direct links should enqueue once and report one duplicate", eventuallyOnInstrumentationThread(10_000) {
                         waitForText("1 queued · 1 duplicates skipped", 100) &&
                             DownloadQueue(app, store).snapshots().count { it.record.url == directUrl } == 1
                     })
-                    assertTrue("Queue-wide progress should be visible for the persistent queued item", eventually(5_000) {
+                    assertTrue("Queue-wide progress should be visible for the persistent queued item", eventuallyOnInstrumentationThread(5_000) {
                         waitForText("Queue: 1 videos", 100)
                     })
                     assertTrue("The local server should receive the one accepted unique URL", server.awaitFirstRequest(10, TimeUnit.SECONDS))
@@ -237,6 +237,15 @@ class BatchDownloadInstrumentedTest {
             val result = AtomicReference(false)
             instrumentation.runOnMainSync { result.set(condition()) }
             if (result.get()) return true
+            Thread.sleep(100)
+        }
+        return false
+    }
+
+    private fun eventuallyOnInstrumentationThread(timeoutMs: Long, condition: () -> Boolean): Boolean {
+        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            if (condition()) return true
             Thread.sleep(100)
         }
         return false
