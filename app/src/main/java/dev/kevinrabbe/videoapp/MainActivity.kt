@@ -461,7 +461,7 @@ class MainActivity : ComponentActivity() {
         })
         val rows = ListView(this)
         val adapter = object : ArrayAdapter<BatchDownloadItem>(
-            this, android.R.layout.simple_list_item_2, items
+            this, android.R.layout.simple_list_item_2, android.R.id.text1, items
         ) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val row = super.getView(position, convertView, parent)
@@ -1154,4 +1154,5 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 }
+
 
