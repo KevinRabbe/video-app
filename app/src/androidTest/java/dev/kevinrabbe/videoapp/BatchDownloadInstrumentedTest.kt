@@ -115,7 +115,8 @@ class BatchDownloadInstrumentedTest {
             val failedPage = "https://archive.org/details/temporary-failure"
             val resolver = FixtureResolver(failedPage, null, null)
             try {
-                ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                val scenario = ActivityScenario.launch(MainActivity::class.java)
+                try {
                     scenario.onActivity { activity ->
                         setResolver(activity, resolver)
                         activity.findViewById<CheckBox>(R.id.wifiOnlyDownloads).isChecked = false
@@ -147,16 +148,26 @@ class BatchDownloadInstrumentedTest {
                     })
                     assertTrue("The local server should receive the one accepted unique URL", server.awaitFirstRequest(10, TimeUnit.SECONDS))
 
-                    scenario.recreate()
-                    assertTrue("Aggregate queue progress should be rebuilt from persisted queue state after Activity recreation", eventually(10_000) {
-                        resumedMainActivity()?.findViewById<TextView>(R.id.queueProgressSummary)?.let {
+                    scenario.close()
+                    device.executeShellCommand("am force-stop ${app.packageName}")
+                    val relaunched = instrumentation.startActivitySync(
+                        Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    ) as MainActivity
+                    try {
+                        assertTrue("Aggregate queue progress should be rebuilt from persisted queue state after process restart", eventually(10_000) {
+                            relaunched.findViewById<TextView>(R.id.queueProgressSummary)?.let {
                             it.visibility == View.VISIBLE && it.text.contains("Queue: 1 videos")
-                        } == true
-                    })
-                    server.releaseResponse()
-                    assertTrue("The confirmed item should finish after the Activity is recreated", eventually(20_000) {
-                        store.all().any { it.id !in beforeIds && it.sourceUrlHash == DownloadUrlIdentity.key(directUrl) }
-                    })
+                            } == true
+                        })
+                        server.releaseResponse()
+                        assertTrue("The confirmed item should finish after the process restarts", eventually(20_000) {
+                            store.all().any { it.id !in beforeIds && it.sourceUrlHash == DownloadUrlIdentity.key(directUrl) }
+                        })
+                    } finally {
+                        instrumentation.runOnMainSync { relaunched.finish() }
+                    }
+                } finally {
+                    runCatching { scenario.close() }
                 }
             } finally {
                 settings.edit().putBoolean("wifi_only", oldWifiOnly).commit()
