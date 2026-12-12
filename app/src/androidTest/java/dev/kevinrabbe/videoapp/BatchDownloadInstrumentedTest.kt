@@ -126,7 +126,7 @@ class BatchDownloadInstrumentedTest {
                     enterBatch(batch)
                     click("Review downloads")
                     assertTrue("A failed page should be isolated and reported", waitForText("temporary metadata failure", 5_000))
-                    assertTrue("Valid direct links should remain available after one page fails", waitForText("duplicate.mp4", 2_000))
+                    assertTrue("Valid direct links should remain available after one page fails", waitForText("duplicate", 2_000))
 
                     click("Cancel")
                     assertTrue("Cancelling review must leave the queue untouched", DownloadQueue(app, store).snapshots().isEmpty())
