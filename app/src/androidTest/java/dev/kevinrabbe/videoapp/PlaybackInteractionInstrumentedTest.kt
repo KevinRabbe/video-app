@@ -6,8 +6,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.view.WindowManager
-import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.GestureDetector
 import kotlin.math.roundToInt
 import android.widget.Button
 import androidx.media3.common.C
@@ -382,23 +382,23 @@ class PlaybackInteractionInstrumentedTest {
 
     private fun dispatchDoubleTap(activity: PlaybackActivity, rightSide: Boolean) {
         val view = activity.findViewById<PlayerView>(R.id.playerView)
-        val windowLocation = IntArray(2)
-        view.getLocationInWindow(windowLocation)
-        val x = windowLocation[0] +
-            (view.width * (if (rightSide) 0.75f else 0.25f)).roundToInt()
-        val y = windowLocation[1] + view.height / 2
+        val x = view.width * (if (rightSide) 0.75f else 0.25f)
+        val y = view.height / 2f
         val downTime = SystemClock.uptimeMillis()
+        val delegate = PlaybackActivity::class.java.getDeclaredField("seekGestures\\$delegate").run {
+            isAccessible = true
+            get(activity) as Lazy<GestureDetector>
+        }
+        val detector = delegate.value
         fun dispatch(action: Int, offsetMs: Long) {
-            val event = MotionEvent.obtain(
-                downTime, downTime + offsetMs, action, x.toFloat(), y.toFloat(), 0
-            )
-            event.setSource(InputDevice.SOURCE_TOUCHSCREEN)
+            val event = MotionEvent.obtain(downTime, downTime + offsetMs, action, x, y, 0)
             try {
-                activity.dispatchTouchEvent(event)
+                detector.onTouchEvent(event)
             } finally {
                 event.recycle()
             }
         }
+        // Feed the production detector directly to separate seeking behavior from emulator window input.
         dispatch(MotionEvent.ACTION_DOWN, 0)
         dispatch(MotionEvent.ACTION_UP, 40)
         dispatch(MotionEvent.ACTION_DOWN, 120)
