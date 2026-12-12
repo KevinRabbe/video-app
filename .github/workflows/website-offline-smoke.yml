@@ -60,9 +60,7 @@ jobs:
             ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PincludeLiveSourceSmoke=true --stacktrace
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            if [ -n "${TEST_METHOD:-}" ]; then test_class="dev.kevinrabbe.videoapp.InternetArchiveOfflinePlaybackInstrumentedTest#${TEST_METHOD}"; else test_class=dev.kevinrabbe.videoapp.InternetArchiveOfflinePlaybackInstrumentedTest; fi; instrumentation_output="$(adb shell am instrument -w -e class "$test_class" dev.kevinrabbe.videoapp.test/androidx.test.runner.AndroidJUnitRunner 2>&1)"; printf "%s\n" "$instrumentation_output"; if printf "%s\n" "$instrumentation_output" | grep -Eq "FAILURES!!!|INSTRUMENTATION_FAILED|Tests run: [0-9]+, Failures: [1-9]"; then exit 1; fi; if ! printf "%s\n" "$instrumentation_output" | grep -Eq "OK \([0-9]+ tests?\)"; then echo "Instrumentation did not report a passing JUnit summary" >&2; exit 1; fi
-      - name: Upload source smoke reports
-        if: always()
+            if [ -n "${TEST_METHOD:-}" ]; then ./gradlew :app:connectedDebugAndroidTest -PincludeLiveSourceSmoke=true "-Pandroid.testInstrumentationRunnerArguments.class=dev.kevinrabbe.videoapp.InternetArchiveOfflinePlaybackInstrumentedTest#${TEST_METHOD}" --stacktrace; else ./gradlew :app:connectedDebugAndroidTest -PincludeLiveSourceSmoke=true -Pandroid.testInstrumentationRunnerArguments.class=dev.kevinrabbe.videoapp.InternetArchiveOfflinePlaybackInstrumentedTest --stacktrace; fi
         uses: actions/upload-artifact@v4
         with:
           name: website-offline-smoke-reports
