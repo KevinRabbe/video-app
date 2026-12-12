@@ -261,13 +261,35 @@ class MediaPageResolverInstrumentedTest {
     }
 
     @Test
-    fun livePeerTubeAudioOnlyFixtureIsRejectedWhenMetadataIsReachable() {
-        val result = MediaPageResolver().resolve(
-            "https://peertube2.cpy.re/videos/watch/30dbff28-8ef0-4198-8241-4936900534bb"
-        )
-        assumeTrue("Live PeerTube metadata was unavailable: $result", result !is MediaPageResolution.Failed)
+    fun peerTubeWithoutCombinedAudioAndVideoInAnyDownloadListFailsClosed() {
+        val audioOnly = JSONObject()
+            .put("height", 480)
+            .put("hasAudio", true)
+            .put("hasVideo", false)
+            .put("size", 1_000_000L)
+            .put("fileDownloadUrl", "https://tube.example/download/audio-only.mp4")
+        val videoOnly = JSONObject()
+            .put("height", 720)
+            .put("hasAudio", false)
+            .put("hasVideo", true)
+            .put("size", 2_000_000L)
+            .put("fileDownloadUrl", "https://tube.example/download/video-only.mp4")
+        val metadata = JSONObject()
+            .put("name", "Audio-only fixture")
+            .put("licence", 1)
+            .put("downloadEnabled", true)
+            .put("files", JSONArray().put(audioOnly))
+            .put("streamingPlaylists", JSONArray()
+                .put(JSONObject().put("files", JSONArray().put(videoOnly)))
+                .put(JSONObject().put("files", JSONArray().put(audioOnly))))
+        val resolver = MediaPageResolver { metadata }
 
-        assertTrue("The public fixture currently offers audio only and must fail closed", result is MediaPageResolution.Unsupported)
+        val result = resolver.resolve(
+            "https://tube.example/videos/watch/123e4567-e89b-12d3-a456-426614174000"
+        )
+
+        assertTrue("Audio-only or video-only files must not be offered as a playable download",
+            result is MediaPageResolution.Unsupported)
         assertTrue((result as MediaPageResolution.Unsupported).message.contains("both video and audio"))
     }
 

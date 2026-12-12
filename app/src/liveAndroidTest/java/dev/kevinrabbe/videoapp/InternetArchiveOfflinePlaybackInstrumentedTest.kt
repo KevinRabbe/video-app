@@ -167,10 +167,15 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
                 assertTrue("Playback should advance from the saved seek point", eventually(10_000) {
                     playbackSnapshot(scenario).positionMs >= 17_000L
                 })
-                device.pressHome()
-                assertTrue("Home should enter PiP while the downloaded video plays", eventually(12_000) {
-                    isInPictureInPicture(scenario)
-                })
+                runShell("input keyevent KEYCODE_HOME")
+                val enteredPip = eventually(12_000) { isInPictureInPicture(scenario) }
+                val focusedWindow = runShell("dumpsys window").lineSequence()
+                    .firstOrNull { it.contains("mCurrentFocus") }.orEmpty()
+                assertTrue(
+                    "Home should enter PiP while the downloaded video plays; enteredPip=$enteredPip; " +
+                        "package=${device.currentPackageName}; $focusedWindow",
+                    enteredPip
+                )
                 assertTrue("Downloaded playback should continue in PiP", eventually(5_000) {
                     playbackSnapshot(scenario).isPlaying
                 })

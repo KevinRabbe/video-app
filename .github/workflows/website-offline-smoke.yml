@@ -2,6 +2,11 @@ name: Website to offline playback smoke test
 
 on:
   workflow_dispatch:
+    inputs:
+      test_method:
+        description: Optional single live smoke test method for focused diagnosis
+        required: false
+        type: string
   push:
     branches:
       - codex/issue-1-url-downloads
@@ -40,6 +45,8 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Run permitted Internet Archive end-to-end playback test
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TEST_METHOD: ${{ inputs.test_method }}
         with:
           api-level: 35
           target: google_apis
@@ -50,7 +57,9 @@ jobs:
           script: |
             set -euo pipefail
             chmod +x gradlew
-            ./gradlew :app:connectedDebugAndroidTest -PincludeLiveSourceSmoke=true -Pandroid.testInstrumentationRunnerArguments.class=dev.kevinrabbe.videoapp.InternetArchiveOfflinePlaybackInstrumentedTest --stacktrace
+            test_class=dev.kevinrabbe.videoapp.InternetArchiveOfflinePlaybackInstrumentedTest
+            if [ -n "${TEST_METHOD:-}" ]; then test_class="${test_class}#${TEST_METHOD}"; fi
+            ./gradlew :app:connectedDebugAndroidTest -PincludeLiveSourceSmoke=true "-Pandroid.testInstrumentationRunnerArguments.class=$test_class" --stacktrace
       - name: Upload source smoke reports
         if: always()
         uses: actions/upload-artifact@v4
