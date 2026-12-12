@@ -167,12 +167,34 @@ class InternetArchiveOfflinePlaybackInstrumentedTest {
                 assertTrue("Playback should advance from the saved seek point", eventually(10_000) {
                     playbackSnapshot(scenario).positionMs >= 17_000L
                 })
+                val playbackBeforeHome = playbackSnapshot(scenario)
+                val pipParamsBeforeHome = AtomicReference<String>()
+                scenario.onActivity { activity ->
+                    val player = activity.findViewById<PlayerView>(R.id.playerView).player
+                    val autoEnter = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                        activity.pictureInPictureParams.isAutoEnterEnabled
+                    } else {
+                        false
+                    }
+                    pipParamsBeforeHome.set(
+                        "playing=${player?.isPlaying}; playbackState=${player?.playbackState}; " +
+                            "positionMs=${player?.currentPosition}; taskRoot=${activity.isTaskRoot}; " +
+                            "lifecycle=${activity.lifecycle.currentState}; autoEnterEnabled=$autoEnter"
+                    )
+                }
+                assertTrue(
+                    "Downloaded playback must still be playing immediately before Home; " +
+                        pipParamsBeforeHome.get(),
+                    playbackBeforeHome.isPlaying
+                )
                 runShell("input keyevent KEYCODE_HOME")
-                val enteredPip = eventually(12_000) { isInPictureInPicture(scenario) }
+                val enteredPip = eventually(12_000) { isInPictureInPictureMode(scenario) }
                 val focusedWindow = runShell("dumpsys window").lineSequence()
                     .firstOrNull { it.contains("mCurrentFocus") }.orEmpty()
+                val playbackAfterHome = playbackSnapshot(scenario)
                 assertTrue(
                     "Home should enter PiP while the downloaded video plays; enteredPip=$enteredPip; " +
+                        "beforeHome={${pipParamsBeforeHome.get()}}; afterHome=$playbackAfterHome; " +
                         "package=${device.currentPackageName}; $focusedWindow",
                     enteredPip
                 )
