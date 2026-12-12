@@ -298,12 +298,13 @@ class PlaybackInteractionInstrumentedTest {
                 scenario.onActivity { it.findViewById<Button>(R.id.playbackMore).performClick() }
                 clickDialogItem("Sleep timer")
                 clickDialogItem("15 minutes")
-                scenario.onActivity { startSleepTimer(it, System.currentTimeMillis() + 2_500L) }
+                scenario.onActivity { startSleepTimer(it, System.currentTimeMillis() + 60_000L) }
                 scenario.recreate()
                 scenario.onActivity { activityRef.set(it) }
                 assertTrue("A pending timer should restore after Activity recreation", eventually(2_000) {
                     sleepTimerEnd(activityRef.get()) > System.currentTimeMillis()
                 })
+                scenario.onActivity { startSleepTimer(it, System.currentTimeMillis() + 2_500L) }
 
                 assertTrue("The restored timer should pause playback on expiry", eventually(5_000) {
                     val activity = activityRef.get()

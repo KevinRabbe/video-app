@@ -2,10 +2,8 @@ package dev.kevinrabbe.videoapp
 
 import android.content.Context
 import android.content.Intent
-import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.CheckBox
-import android.widget.EditText
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ActivityScenario
@@ -175,12 +173,8 @@ class BatchDownloadInstrumentedTest {
         val input = device.wait(Until.findObject(By.res(app.packageName, "batchLinks")), 5_000)
             ?: throw AssertionError("Batch URL field was not shown")
         input.text = text
-        val activity = resumedMainActivity() ?: throw AssertionError("Main activity was not resumed")
-        instrumentation.runOnMainSync {
-            val field = activity.findViewById<EditText>(R.id.batchLinks)
-            (activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
-                .hideSoftInputFromWindow(field.windowToken, 0)
-            field.clearFocus()
+        if (device.findObject(By.pkg("com.google.android.inputmethod.latin")) != null) {
+            device.pressBack()
         }
         device.waitForIdle()
     }
@@ -201,17 +195,6 @@ class BatchDownloadInstrumentedTest {
             set(activity, resolver)
         }
     }
-
-    private fun resumedMainActivity(): MainActivity? =
-        AtomicReference<MainActivity?>().also { activity ->
-            instrumentation.runOnMainSync {
-                activity.set(
-                    androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
-                        .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
-                        .firstOrNull { it is MainActivity } as? MainActivity
-                )
-            }
-        }.get()
 
     private fun clearQueue() {
         runCatching { DownloadQueue(app, store).snapshots().forEach { DownloadQueue(app, store).cancel(it.record.downloadId) } }
