@@ -237,11 +237,23 @@ class PlaybackInteractionInstrumentedTest {
                 device.click(leftX, centerY)
                 Thread.sleep(100)
                 device.click(leftX, centerY)
-                assertTrue("Left-side double tap should seek backward by 15 seconds", eventually(5_000) {
+                val leftSeekReached = eventually(5_000) {
                     val player = activityRef.get().findViewById<PlayerView>(R.id.playerView).player!!
                     player.pause()
                     player.currentPosition in 3_000L..7_000L
-                })
+                }
+                val finalPosition = AtomicReference<Long>()
+                val duration = AtomicReference<Long>()
+                scenario.onActivity { activity ->
+                    val player = activity.findViewById<PlayerView>(R.id.playerView).player!!
+                    finalPosition.set(player.currentPosition)
+                    duration.set(player.duration)
+                }
+                assertTrue(
+                    "Left-side double tap should seek backward by 15 seconds; " +
+                        "position=${finalPosition.get()}ms, duration=${duration.get()}ms",
+                    leftSeekReached
+                )
             }
         } finally {
             preferences.edit().putInt("seek_interval_seconds", oldInterval).commit()

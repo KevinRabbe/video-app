@@ -91,14 +91,13 @@ class PlaybackActivity : ComponentActivity() {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (this::playerView.isInitialized && player != null) {
-            val surface = playerView.videoSurfaceView
-            val surfaceBounds = Rect()
+            val playerBounds = Rect()
             val location = IntArray(2)
             playerView.getLocationOnScreen(location)
-            val insideSurface = surface?.getGlobalVisibleRect(surfaceBounds) == true &&
-                surfaceBounds.contains(event.rawX.toInt(), event.rawY.toInt())
+            val insidePlayer = playerView.getGlobalVisibleRect(playerBounds) &&
+                playerBounds.contains(event.rawX.toInt(), event.rawY.toInt())
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                trackingSeekGesture = insideSurface
+                trackingSeekGesture = insidePlayer
             }
             if (trackingSeekGesture) {
                 val localEvent = MotionEvent.obtain(event)
