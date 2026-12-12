@@ -179,6 +179,32 @@ class MediaPageResolverInstrumentedTest {
         assertTrue(result is MediaPageResolution.Unsupported)
     }
 
+    @Test
+    fun temporaryMetadataFailureCanBeRetriedWithoutChangingTheSource() {
+        var attempts = 0
+        val metadata = JSONObject()
+            .put("name", "Retry sample")
+            .put("licence", 7)
+            .put("downloadEnabled", true)
+            .put("files", JSONArray().put(
+                peerTubeFile(720, "720p", "https://tube.example/download/720.mp4", true, true, 4_000_000L)
+            ))
+        val resolver = MediaPageResolver {
+            attempts++
+            if (attempts == 1) throw java.net.SocketTimeoutException("temporary metadata outage")
+            metadata
+        }
+
+        val firstAttempt = resolver.resolve("https://tube.example/videos/watch/video-123")
+        val retry = resolver.resolve("https://tube.example/videos/watch/video-123")
+
+        assertTrue(firstAttempt is MediaPageResolution.Failed)
+        assertTrue((firstAttempt as MediaPageResolution.Failed).message.contains("Try again"))
+        assertTrue(retry is MediaPageResolution.Found)
+        assertEquals("Retry sample", (retry as MediaPageResolution.Found).media.title)
+        assertEquals(2, attempts)
+    }
+
     private fun mediaCccRecording(mime: String, url: String, height: Int, sizeMb: Long) =
         JSONObject()
             .put("mime_type", mime)

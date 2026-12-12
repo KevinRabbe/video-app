@@ -181,6 +181,10 @@ class BatchDownloadInstrumentedTest {
         val input = device.wait(Until.findObject(By.res(app.packageName, "batchLinks")), 5_000)
             ?: throw AssertionError("Batch URL field was not shown")
         input.text = text
+        if (device.isKeyboardShown) {
+            device.pressBack()
+            device.waitForIdle()
+        }
     }
 
     private fun click(text: String) {

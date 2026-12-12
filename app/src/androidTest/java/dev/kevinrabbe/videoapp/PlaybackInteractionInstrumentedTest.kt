@@ -384,6 +384,11 @@ class PlaybackInteractionInstrumentedTest {
         val view = activity.findViewById<PlayerView>(R.id.playerView)
         val x = view.width * (if (rightSide) 0.75f else 0.25f)
         val y = view.height / 2f
+        assertTrue("The player view must be laid out before dispatching gestures", view.width > 0 && view.height > 0)
+        assertTrue(
+            "Double-tap coordinate $x must land in the requested ${if (rightSide) "right" else "left"} half of width ${view.width}",
+            if (rightSide) x >= view.width / 2f else x < view.width / 2f
+        )
         val downTime = SystemClock.uptimeMillis()
         val delegate = PlaybackActivity::class.java.declaredFields
             .first { it.name.startsWith("seekGestures") }.run {
